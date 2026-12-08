@@ -54,8 +54,8 @@ A modern web panel for managing a Palworld Dedicated Server. It focuses on **aut
 | Server control | Start, stop, restart, runtime state, online players |
 | Configuration | Visual `PalWorldSettings.ini` editing, change confirmation, save and restart |
 | Saves | Backup, ZIP import, new world creation, slot switching, deletion |
-| Mods | PAK and ZIP import, enable and disable, file replacement, background deployment and recovery, trash, and official `Info.json` package archiving |
-| Logs and RCON | Live logs, RCON console, structured command results |
+| Mods | PAK and ZIP import, staged changes, file replacement, background deployment and recovery, trash recovery, and Workshop server PAK extraction and archiving |
+| Logs and RCON | Live logs, manual command input, and eight RCON shortcuts |
 | Host monitoring | CPU, memory, disk, load, uptime, compact trend charts |
 | Updates | Manual update checks and background update execution |
 | Installation wizard | Environment checks, Palworld installation, SteamCMD checks, permission and service repair |
@@ -112,6 +112,14 @@ sudo bash install.sh
 ```
 
 See the [systemd deployment guide](docs/SYSTEMD.md) for details.
+
+## RCON Shortcuts
+
+In the **RCON console**, enter commands manually or use the built-in shortcuts.
+
+- **Run immediately** with `Info` for server details, `ShowPlayers` for the player list, or `Save` to save the world.
+- **Enter details and confirm** before using `Broadcast`, `KickPlayer`, `BanPlayer`, `UnBanPlayer`, or `Shutdown`. For player actions, enter the 17-digit SteamID returned by `ShowPlayers` and the panel adds `steam_` automatically. You can also enter a player ID that already includes its platform prefix.
+- Broadcasts and shutdown notices accept printable ASCII, such as `Maintenance_in_5_minutes`. Scheduled shutdown defaults to 60 seconds. Enter 0 to shut down immediately. With Docker automatic restart enabled, the container starts again after the game process exits. Use **Stop** in the panel to keep the server stopped.
 
 ## Auto Update
 

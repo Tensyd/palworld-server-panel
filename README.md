@@ -55,7 +55,7 @@
 | 配置管理 | 可视化修改 `PalWorldSettings.ini`、差异确认、保存并重启 |
 | 存档管理 | 备份、上传 zip 导入、创建新档、切换、删除 |
 | MOD 管理 | 导入 PAK 或 ZIP，启用、禁用和替换文件，后台部署与恢复，废纸篓，Workshop 服务端 PAK 提取与归档 |
-| 日志与 RCON | 实时日志、RCON 控制台、命令结果分层展示 |
+| 日志与 RCON | 实时日志、手动发送命令、8 条 RCON 快捷指令 |
 | 机器状态 | CPU、内存、磁盘、负载、运行时间、迷你趋势图 |
 | 更新管理 | 手动检测更新、手动触发后台更新 |
 | 安装向导 | 环境检查、Palworld 安装、SteamCMD 检查、权限/服务修复 |
@@ -112,6 +112,14 @@ sudo bash install.sh
 ```
 
 更多说明见 [systemd 部署文档](docs/SYSTEMD.md)。
+
+## RCON 快捷指令
+
+在 **RCON 控制台** 可以手动输入命令，也可以使用以下快捷指令。
+
+- **一键执行**包括 `Info`（服务器信息）、`ShowPlayers`（在线玩家）和 `Save`（保存世界）。
+- **填写后确认**包括 `Broadcast`（广播）、`KickPlayer`（踢出）、`BanPlayer`（封禁）、`UnBanPlayer`（解封）和 `Shutdown`（定时关服）。踢出、封禁和解封接受 `ShowPlayers` 返回的 17 位 SteamID，面板会自动加上 `steam_`。带平台前缀的玩家 ID 可直接填写。
+- 广播和关服公告支持可打印的 ASCII 字符，例如 `Maintenance_in_5_minutes`。定时关服默认 60 秒，填 0 会立即关服。Docker 启用了自动重启策略时，游戏进程退出后容器会重新启动。要让服务器保持停止，请用面板的 **停止**。
 
 ## 自动更新
 
