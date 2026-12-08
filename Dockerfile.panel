@@ -13,6 +13,10 @@ COPY . /app
 
 RUN mkdir -p /app/data/config-backups /app/data/save-slots /palworld
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends procps \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN python -m unittest discover -s tests
 
 EXPOSE 8080
