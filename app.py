@@ -29,9 +29,11 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from flask import Flask, Response, g, has_request_context, jsonify, render_template, request, stream_with_context
 
+from mod_library import ModLibrary, save_object as save_mod_object
 from rcon import execute_rcon_command, rcon_command as send_rcon_command
 
 
@@ -750,7 +752,9 @@ def get_changed_config_keys(changes: dict[str, Any]) -> list[str]:
 def audit_event(action: str, success: bool, **details: Any) -> None:
     """Append an audit event without interrupting the user-facing action."""
     try:
-        source_ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "").split(",")[0].strip()
+        source_ip = details.pop("source_ip", "")
+        if has_request_context():
+            source_ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "").split(",")[0].strip()
         record = {
             "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "source_ip": source_ip,
@@ -1662,556 +1666,271 @@ def safe_extract_zip(zip_path: Path, target_dir: Path) -> None:
                 shutil.copyfileobj(source_file, target_file)
 
 
-MOD_ALLOWED_UPLOAD_SUFFIXES = {".pak", ".sig", ".zip"}
-MOD_DANGEROUS_SUFFIXES = {".exe", ".bat", ".cmd", ".ps1", ".sh", ".dll", ".so", ".dylib", ".msi", ".scr", ".com"}
+def mod_library() -> ModLibrary:
+    return ModLibrary(MOD_LIBRARY_ROOT, PALWORLD_DIR, MOD_PAK_DIR, OFFICIAL_MOD_WORKSHOP_DIR, MOD_UPLOAD_MAX_BYTES)
 
 
-def ensure_mod_dirs() -> None:
-    MOD_LIBRARY_ROOT.mkdir(parents=True, exist_ok=True)
-    (MOD_LIBRARY_ROOT / "disabled").mkdir(parents=True, exist_ok=True)
-    (MOD_LIBRARY_ROOT / "imports").mkdir(parents=True, exist_ok=True)
-    (MOD_LIBRARY_ROOT / "metadata").mkdir(parents=True, exist_ok=True)
-    (MOD_LIBRARY_ROOT / "trash").mkdir(parents=True, exist_ok=True)
+def get_mod_job() -> dict[str, Any]:
+    return read_json(MOD_LIBRARY_ROOT / "job.json", {})
 
 
-def ensure_mod_game_dir(directory: Path) -> None:
-    # SteamCMD runs as the game user. A panel request must not create its
-    # install tree as root while the dedicated server is still being installed.
-    if using_docker_backend() and not (PALWORLD_DIR / "PalServer.sh").is_file():
-        raise ValueError("请等待 Palworld 安装完成后再管理 MOD")
-    directory.mkdir(parents=True, exist_ok=True)
-
-
-def mod_metadata_path(mod_id: str) -> Path:
-    return MOD_LIBRARY_ROOT / "metadata" / f"{normalize_mod_id(mod_id)}.json"
-
-
-def normalize_mod_id(raw: str) -> str:
-    mod_id = re.sub(r"[^a-zA-Z0-9_.-]+", "-", str(raw or "").strip()).strip("-_.")
-    return (mod_id[:80] or f"mod-{int(time.time())}").lower()
-
-
-def path_within_any(path: Path, roots: list[Path]) -> bool:
-    return any(path_within(path, root) for root in roots)
-
-
-def assert_safe_mod_path(path: Path) -> Path:
-    resolved = path.resolve()
-    roots = [MOD_LIBRARY_ROOT, MOD_PAK_DIR, PAL_MODS_DIR]
-    if path_within_any(resolved, roots):
-        return resolved
-    raise ValueError(f"Path is outside managed mod roots: {path}")
-
-
-def read_mod_meta(mod_id: str) -> dict[str, Any]:
-    return read_json(mod_metadata_path(mod_id), {})
-
-
-def write_mod_meta(mod_id: str, payload: dict[str, Any]) -> None:
-    payload["id"] = normalize_mod_id(mod_id)
-    payload["updated_at"] = iso_now()
-    write_json(mod_metadata_path(mod_id), payload)
-
-
-def mod_file_info(path: Path) -> dict[str, Any]:
-    return {
-        "name": path.name,
-        "path": str(path),
-        "size_bytes": path.stat().st_size if path.exists() and path.is_file() else 0,
-        "updated_at": format_ts(path.stat().st_mtime if path.exists() else None),
-    }
-
-
-def safe_extract_mod_zip(zip_path: Path, target_dir: Path) -> None:
-    target_dir = assert_safe_mod_path(target_dir)
-    total_size = 0
-    with zipfile.ZipFile(zip_path) as archive:
-        for info in archive.infolist():
-            name = info.filename.replace("\\", "/")
-            if not name or name.startswith("/") or ".." in Path(name).parts:
-                raise ValueError("压缩包包含不安全路径")
-            suffix = Path(name).suffix.lower()
-            if suffix in MOD_DANGEROUS_SUFFIXES:
-                raise ValueError(f"压缩包包含禁止的文件类型：{suffix}")
-            mode = (info.external_attr >> 16) & 0o170000
-            if mode == 0o120000:
-                raise ValueError("压缩包不能包含符号链接")
-            total_size += info.file_size
-            if total_size > MOD_UPLOAD_MAX_BYTES:
-                raise ValueError("MOD 压缩包解压后太大")
-
-        for info in archive.infolist():
-            name = info.filename.replace("\\", "/")
-            destination = (target_dir / name).resolve()
-            if not path_within(destination, target_dir):
-                raise ValueError("压缩包包含不安全路径")
-            if name.endswith("/"):
-                destination.mkdir(parents=True, exist_ok=True)
-                continue
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            with archive.open(info) as source_file, destination.open("wb") as target_file:
-                shutil.copyfileobj(source_file, target_file)
-
-
-def find_info_json(root: Path) -> Path | None:
-    matches = [path for path in root.rglob("Info.json") if path.is_file()]
-    if not matches:
-        return None
-    matches.sort(key=lambda item: len(item.parts))
-    return matches[0]
-
-
-def read_official_mod_info(info_path: Path) -> dict[str, Any]:
-    payload = json.loads(info_path.read_text(encoding="utf-8", errors="replace"))
-    if not isinstance(payload, dict):
-        raise ValueError("Info.json 格式不正确")
-    package_name = str(payload.get("PackageName") or payload.get("Name") or info_path.parent.name).strip()
-    if not package_name:
-        raise ValueError("Info.json 缺少 PackageName")
-    return {
-        "package_name": package_name,
-        "version": str(payload.get("Version") or payload.get("ModVersion") or ""),
-        "is_server": payload.get("IsServer"),
-        "install_rules": payload.get("InstallRules"),
-        "raw": payload,
-    }
-
-
-def read_active_official_mods() -> set[str]:
-    if not PAL_MOD_SETTINGS.exists():
-        return set()
-    text = PAL_MOD_SETTINGS.read_text(encoding="utf-8", errors="replace")
-    match = re.search(r"^ActiveModList=(.*)$", text, re.M)
-    if not match:
-        return set()
-    return {item.strip() for item in re.split(r"[,;]", match.group(1)) if item.strip()}
-
-
-def write_active_official_mods(active: set[str]) -> None:
-    PAL_MOD_SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-    lines = [
-        "[/Script/Pal.PalGameLocalSettings]",
-        "bGlobalEnableMod=true" if active else "bGlobalEnableMod=false",
-        "ActiveModList=" + ",".join(sorted(active)),
-        "",
-    ]
-    tmp = PAL_MOD_SETTINGS.with_suffix(".ini.tmp")
-    tmp.write_text("\n".join(lines), encoding="utf-8")
-    tmp.replace(PAL_MOD_SETTINGS)
-
-
-def discover_mod_files(mod_id: str, enabled: bool) -> list[Path]:
-    root = MOD_PAK_DIR if enabled else MOD_LIBRARY_ROOT / "disabled"
-    mod_id = normalize_mod_id(mod_id)
-    files = []
-    for path in root.glob("*"):
-        if path.is_file() and path.suffix.lower() in {".pak", ".sig"} and normalize_mod_id(path.stem) == mod_id:
-            files.append(path)
-    return files
-
-
-def unique_file_infos(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    seen: set[str] = set()
-    unique: list[dict[str, Any]] = []
-    for info in files:
-        path = str(info.get("path") or info.get("name") or "")
-        key = str(Path(path).resolve()) if path else str(info)
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append(info)
-    return unique
-
-
-def list_mods() -> list[dict[str, Any]]:
-    mods: dict[str, dict[str, Any]] = {}
-
-    for meta_file in (MOD_LIBRARY_ROOT / "metadata").glob("*.json"):
-        meta = read_json(meta_file, {})
-        if meta.get("deleted_at"):
-            continue
-        if meta.get("id"):
-            mods[str(meta["id"])] = meta
-
-    for enabled, root in [(True, MOD_PAK_DIR), (False, MOD_LIBRARY_ROOT / "disabled")]:
-        for path in root.glob("*"):
-            if not path.is_file() or path.suffix.lower() not in {".pak", ".sig"}:
-                continue
-            mod_id = normalize_mod_id(path.stem)
-            meta = mods.setdefault(
-                mod_id,
-                {
-                    "id": mod_id,
-                    "name": path.stem,
-                    "type": "pak",
-                    "source": "discovered",
-                    "created_at": "",
-                    "notes": "",
-                },
-            )
-            meta["enabled"] = enabled or bool(meta.get("enabled"))
-            meta["type"] = "pak" if meta.get("type") in {None, "", "sig"} else meta.get("type")
-            meta.setdefault("files", [])
-            meta["files"] = unique_file_infos([*meta.get("files", []), mod_file_info(path)])
-
-    active_official = read_active_official_mods()
-    for item in OFFICIAL_MOD_WORKSHOP_DIR.iterdir() if OFFICIAL_MOD_WORKSHOP_DIR.exists() else []:
-        if not item.is_dir():
-            continue
-        info_path = item / "Info.json"
-        if not info_path.exists():
-            continue
-        try:
-            info = read_official_mod_info(info_path)
-        except Exception:
-            info = {"package_name": item.name, "version": "", "is_server": None, "install_rules": None}
-        mod_id = normalize_mod_id(item.name)
-        meta = mods.setdefault(
-            mod_id,
-            {
-                "id": mod_id,
-                "name": info["package_name"],
-                "type": "official",
-                "source": "discovered",
-                "created_at": "",
-                "notes": "",
-            },
-        )
-        meta.update(
-            {
-                "type": "official",
-                "package_name": info["package_name"],
-                "version": info.get("version", ""),
-                "is_server": info.get("is_server"),
-                "install_rules": info.get("install_rules"),
-                "enabled": info["package_name"] in active_official,
-                "path": str(item),
-                "size_bytes": dir_size(item),
-                "updated_at": format_ts(latest_mtime(item)),
-                "compatibility": "官方服务端 MOD 目前官方标注仅 Windows dedicated server 支持；Linux/Docker 后端请谨慎启用。",
-            }
-        )
-
-    for meta in mods.values():
-        if meta.get("type") == "pak":
-            files = unique_file_infos(meta.get("files") or [])
-            meta["files"] = files
-            meta["size_bytes"] = sum(file.get("size_bytes", 0) for file in files)
-            meta["compatibility"] = "PAK MOD 通常要求客户端安装同款 MOD；启用后需要重启服务器。"
-        meta.setdefault("enabled", False)
-        meta.setdefault("needs_restart", True)
-
-    return sorted(mods.values(), key=lambda item: (not item.get("enabled", False), item.get("name") or item.get("id") or ""))
-
-
-def install_pak_files(files: list[Path], name: str = "", notes: str = "") -> dict[str, Any]:
-    pak_files = [path for path in files if path.suffix.lower() == ".pak"]
-    if not pak_files:
-        raise ValueError("未找到 .pak 文件")
-    empty_files = [path.name for path in files if path.suffix.lower() in {".pak", ".sig"} and path.stat().st_size <= 0]
-    if empty_files:
-        raise ValueError(f"MOD 文件不能为空：{', '.join(empty_files)}")
-    pak_stems = {normalize_mod_id(path.stem) for path in pak_files}
-    if len(pak_stems) > 1:
-        raise ValueError("压缩包包含多个不同的 .pak 文件，请拆分后分别上传")
-    installed = []
-    primary = pak_files[0]
-    mod_id = normalize_mod_id(primary.stem)
-    ensure_mod_game_dir(MOD_PAK_DIR)
-    for path in files:
-        if path.suffix.lower() not in {".pak", ".sig"}:
-            continue
-        if path.suffix.lower() == ".sig" and normalize_mod_id(path.stem) != mod_id:
-            continue
-        target = MOD_PAK_DIR / path.name
-        if target.exists():
-            raise ValueError(f"MOD 文件已存在：{target.name}")
-        shutil.copy2(path, target)
-        installed.append(mod_file_info(target))
-    meta = {
-        "id": mod_id,
-        "name": name or primary.stem,
-        "type": "pak",
-        "enabled": True,
-        "source": "uploaded",
-        "created_at": iso_now(),
-        "notes": notes,
-        "files": installed,
-        "needs_restart": True,
-    }
-    write_mod_meta(mod_id, meta)
-    return meta
-
-
-def install_official_mod(source_root: Path, name: str = "", notes: str = "") -> dict[str, Any]:
-    info_path = find_info_json(source_root)
-    if not info_path:
-        raise ValueError("未找到 Info.json")
-    info = read_official_mod_info(info_path)
-    mod_id = normalize_mod_id(info["package_name"])
-    target = OFFICIAL_MOD_WORKSHOP_DIR / mod_id
-    if target.exists():
-        raise ValueError(f"官方 MOD 已存在：{mod_id}")
-    ensure_mod_game_dir(OFFICIAL_MOD_WORKSHOP_DIR)
-    shutil.copytree(info_path.parent, target, symlinks=False)
-    meta = {
-        "id": mod_id,
-        "name": name or info["package_name"],
-        "type": "official",
-        "enabled": False,
-        "source": "uploaded",
-        "created_at": iso_now(),
-        "notes": notes,
-        "package_name": info["package_name"],
-        "version": info.get("version", ""),
-        "is_server": info.get("is_server"),
-        "install_rules": info.get("install_rules"),
-        "path": str(target),
-        "size_bytes": dir_size(target),
-        "needs_restart": True,
-        "compatibility": "官方服务端 MOD 目前官方标注仅 Windows dedicated server 支持；Linux/Docker 后端默认导入但不自动启用。",
-    }
-    write_mod_meta(mod_id, meta)
-    return meta
-
-
-def upload_mod(file_storage, name: str = "", notes: str = "") -> dict[str, Any]:
-    ensure_mod_dirs()
-    filename = Path(file_storage.filename or "").name
-    if not filename:
-        raise ValueError("请选择要上传的 MOD 文件")
-    suffix = Path(filename).suffix.lower()
-    if suffix not in MOD_ALLOWED_UPLOAD_SUFFIXES:
-        raise ValueError("只支持上传 .pak、.sig 或 .zip")
-    if suffix in MOD_DANGEROUS_SUFFIXES:
-        raise ValueError("禁止上传可执行文件或脚本")
-
-    upload_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{normalize_mod_id(filename)}"
-    upload_dir = MOD_LIBRARY_ROOT / "imports" / upload_id
-    upload_dir.mkdir(parents=True, exist_ok=False)
-    upload_path = upload_dir / filename
-    try:
-        file_storage.save(upload_path)
-        if upload_path.stat().st_size <= 0:
-            raise ValueError("MOD 文件不能为空")
-        if upload_path.stat().st_size > MOD_UPLOAD_MAX_BYTES:
-            raise ValueError("MOD 文件太大")
-
-        if suffix == ".zip":
-            extract_dir = upload_dir / "extracted"
-            extract_dir.mkdir()
-            safe_extract_mod_zip(upload_path, extract_dir)
-            info_path = find_info_json(extract_dir)
-            if info_path:
-                mod = install_official_mod(extract_dir, name=name, notes=notes)
-            else:
-                files = [path for path in extract_dir.rglob("*") if path.is_file() and path.suffix.lower() in {".pak", ".sig"}]
-                mod = install_pak_files(files, name=name, notes=notes)
-        elif suffix == ".pak":
-            sidecar = upload_path.with_suffix(".sig")
-            files = [upload_path, sidecar] if sidecar.exists() else [upload_path]
-            mod = install_pak_files(files, name=name, notes=notes)
-        else:
-            if upload_path.stat().st_size <= 0:
-                raise ValueError("MOD 文件不能为空")
-            ensure_mod_game_dir(MOD_PAK_DIR)
-            target = MOD_PAK_DIR / filename
-            if target.exists():
-                raise ValueError(f"MOD 文件已存在：{target.name}")
-            shutil.copy2(upload_path, target)
-            mod_id = normalize_mod_id(upload_path.stem)
-            mod = {
-                "id": mod_id,
-                "name": name or upload_path.stem,
-                "type": "sig",
-                "enabled": True,
-                "source": "uploaded",
-                "created_at": iso_now(),
-                "notes": notes,
-                "files": [mod_file_info(target)],
-                "needs_restart": True,
-            }
-            write_mod_meta(mod_id, mod)
-        return mod
-    finally:
-        shutil.rmtree(upload_dir, ignore_errors=True)
-
-
-def set_mod_enabled(mod_id: str, enabled: bool, allow_official: bool = False) -> dict[str, Any]:
-    ensure_mod_dirs()
-    mod_id = normalize_mod_id(mod_id)
-    meta = read_mod_meta(mod_id)
-    official_dir = OFFICIAL_MOD_WORKSHOP_DIR / mod_id
-    if not meta and (official_dir / "Info.json").exists():
-        info = read_official_mod_info(official_dir / "Info.json")
-        meta = {
-            "id": mod_id,
-            "name": info["package_name"],
-            "type": "official",
-            "package_name": info["package_name"],
-            "version": info.get("version", ""),
-            "is_server": info.get("is_server"),
-            "install_rules": info.get("install_rules"),
-            "path": str(official_dir),
-        }
-    mod_type = meta.get("type") or "pak"
-    if mod_type == "official":
-        package_name = str(meta.get("package_name") or meta.get("name") or "").strip()
-        if not package_name:
-            raise ValueError("官方 MOD 缺少 PackageName")
-        if enabled and not allow_official:
-            raise ValueError("官方服务端 MOD 在当前 Linux/Docker 后端存在兼容风险，请确认风险后再启用")
-        active = read_active_official_mods()
-        if enabled:
-            ensure_mod_game_dir(PAL_MOD_SETTINGS.parent)
-            active.add(package_name)
-        else:
-            active.discard(package_name)
-        write_active_official_mods(active)
-        meta["enabled"] = enabled
-        meta["needs_restart"] = True
-        write_mod_meta(mod_id, meta)
-        return meta
-
-    source_root = MOD_LIBRARY_ROOT / "disabled" if enabled else MOD_PAK_DIR
-    target_root = MOD_PAK_DIR if enabled else MOD_LIBRARY_ROOT / "disabled"
-    if enabled:
-        ensure_mod_game_dir(target_root)
-    moved = []
-    for path in discover_mod_files(mod_id, not enabled):
-        target = target_root / path.name
-        if target.exists():
-            raise ValueError(f"目标文件已存在：{target.name}")
-        shutil.move(str(path), str(target))
-        moved.append(mod_file_info(target))
-    if not moved:
-        # Files whose on-disk name differs only in case from the normalised id.
-        # Match the stem exactly: a "{mod_id}*" glob also sweeps up unrelated
-        # packs such as "<mod_id>_extra.pak" and moves them out of the game.
-        for path in source_root.glob("*"):
-            if not path.is_file() or path.suffix.lower() not in {".pak", ".sig"}:
-                continue
-            if normalize_mod_id(path.stem) != mod_id:
-                continue
-            target = target_root / path.name
-            if target.exists():
-                raise ValueError(f"目标文件已存在：{target.name}")
-            shutil.move(str(path), str(target))
-            moved.append(mod_file_info(target))
-    if not moved:
-        raise ValueError("未找到可切换的 MOD 文件")
-    meta.update({"id": mod_id, "type": "pak", "enabled": enabled, "files": moved, "needs_restart": True})
-    write_mod_meta(mod_id, meta)
-    return meta
-
-
-def delete_mod(mod_id: str) -> dict[str, Any]:
-    ensure_mod_dirs()
-    mod_id = normalize_mod_id(mod_id)
-    meta = read_mod_meta(mod_id)
-    trash_dir = MOD_LIBRARY_ROOT / "trash" / f"{time.strftime('%Y%m%d-%H%M%S')}-{mod_id}"
-    trash_dir.mkdir(parents=True, exist_ok=False)
-    moved = []
-
-    official_dir = OFFICIAL_MOD_WORKSHOP_DIR / mod_id
-    if meta.get("type") == "official" or official_dir.exists():
-        package_name = str(meta.get("package_name") or "").strip()
-        if not package_name and (official_dir / "Info.json").exists():
-            package_name = read_official_mod_info(official_dir / "Info.json")["package_name"]
-        active = read_active_official_mods()
-        if package_name and package_name in active:
-            active.discard(package_name)
-            write_active_official_mods(active)
-        source = official_dir
-        if source.exists():
-            shutil.move(str(source), str(trash_dir / source.name))
-            moved.append(str(trash_dir / source.name))
-    else:
-        for enabled in (True, False):
-            for path in discover_mod_files(mod_id, enabled):
-                target = trash_dir / path.name
-                shutil.move(str(path), str(target))
-                moved.append(str(target))
-
-    if not moved:
-        raise ValueError("未找到要删除的 MOD 文件")
-    meta.update({"enabled": False, "deleted_at": iso_now(), "trash_path": str(trash_dir), "needs_restart": True})
-    write_mod_meta(mod_id, meta)
-    return meta
-
-
-def empty_mod_trash() -> int:
-    ensure_mod_dirs()
-    trash = MOD_LIBRARY_ROOT / "trash"
-    count = 0
-    for item in list(trash.iterdir()):
-        item = assert_safe_mod_path(item)
-        if item.is_dir():
-            shutil.rmtree(item)
-            count += 1
-        elif item.is_file():
-            item.unlink()
-            count += 1
-    return count
+def save_mod_job(job: dict[str, Any]) -> None:
+    save_mod_object(MOD_LIBRARY_ROOT / "job.json", job)
 
 
 def get_mod_status() -> dict[str, Any]:
-    mods = list_mods()
+    recover_interrupted_mod_deployment()
+    library = mod_library()
+    catalog = library.catalog()
+    pending = library.pending(catalog)
+    status = get_server_status()
     return {
         "backend": PALWORLD_BACKEND,
         "mode": PALWORLD_MOD_MODE,
+        "installed": (PALWORLD_DIR / "PalServer.sh").is_file(),
+        "server_running": bool(status.get("running")),
         "mod_library_root": str(MOD_LIBRARY_ROOT),
         "pak_enabled_dir": str(MOD_PAK_DIR),
         "official_mod_dir": str(PAL_MODS_DIR),
         "official_server_mods_supported": False,
         "ue4ss_supported": False,
-        "needs_restart": any(mod.get("needs_restart") for mod in mods),
-        "mods_count": len(mods),
-        "enabled_count": sum(1 for mod in mods if mod.get("enabled")),
-        "warning": "2.0 首版只自动管理 PAK/官方 Info.json 包；UE4SS/Lua 不自动安装。官方服务端 MOD 目前官方标注仅 Windows dedicated server 支持。",
+        "needs_restart": bool(pending) or library.transaction.is_dir(),
+        "pending_count": len(pending),
+        "mods_count": len(catalog["mods"]),
+        "trash_count": len(catalog["trash"]),
+        "enabled_count": sum(1 for mod in catalog["mods"].values() if mod["enabled"]),
+        "job": get_mod_job(),
+        "warning": "PAK 可部署到当前服务端。官方 Workshop 包可入库保留，官方加载器目前仅支持 Windows。",
     }
 
 
-def restart_for_mods() -> dict[str, Any]:
-    steps: list[dict[str, Any]] = []
+def record_mod_step(job: dict, name: str, success: bool | None, message: str) -> None:
+    steps = job["steps"]
+    step = next((item for item in steps if item["step"] == name), None)
+    if step is None:
+        step = {"step": name}
+        steps.append(step)
+    step.update({"success": success, "message": message})
+    save_mod_job(job)
 
-    def step(name: str, success: bool, message: str = "") -> None:
-        steps.append({"step": name, "success": success, "message": message})
 
-    backup = None
-    status_before = get_server_status()
-    was_running = bool(status_before.get("running"))
-    container_running = bool(status_before.get("container_running", was_running))
+def mod_game_is_stopped() -> bool:
+    if using_docker_backend():
+        container = get_docker_container()
+        container.reload()
+        return container.status not in {"running", "restarting", "paused"}
+    return game_is_stopped()
 
-    if was_running:
-        save_output = rcon_command("Save")
-        save_ok = not save_output.startswith("[RCON Error]")
-        step("save", save_ok, save_output or "Save command sent")
-        time.sleep(5)
-    else:
-        step("save", True, "server is not running; skip RCON save")
 
-    if container_running or was_running:
-        success, message = _service_action_unlocked("stop")
-        step("stop", success, message)
-        if not success or not wait_for_service_state(False, timeout=90):
-            raise RuntimeError("停止服务器失败，已取消应用 MOD")
-    else:
-        step("stop", True, "server already stopped")
+def stop_for_mod_deployment() -> None:
+    if mod_game_is_stopped():
+        return
+    success, message = _service_action_unlocked("stop")
+    if not success:
+        raise RuntimeError(message)
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        if mod_game_is_stopped():
+            return
+        time.sleep(2)
+    raise RuntimeError("未确认游戏进程已停止")
 
-    backup = backup_current_save("before-mod-restart")
-    step("backup", True, backup["id"])
 
-    if was_running:
+def start_after_mod_deployment() -> None:
+    if mod_game_is_stopped():
         success, message = _service_action_unlocked("start")
-        step("restart", success, message)
         if not success:
             raise RuntimeError(message)
-        restored = wait_for_service_state(True, timeout=90)
-        step("status", restored, "server running" if restored else "server did not report running in time")
+    if not wait_for_service_state(True, timeout=90):
+        raise RuntimeError("Palworld 未在 90 秒内恢复就绪")
+
+
+def observed_mod_packages(library: ModLibrary, catalog: dict) -> dict[str, list[str]]:
+    if using_docker_backend():
+        code, output = docker_exec_shell(
+            r'''for proc in /proc/[0-9]*; do
+                name="$(cat "$proc/comm" 2>/dev/null)" || continue
+                case "$name" in
+                    PalServer-Linux*) for fd in "$proc"/fd/*; do readlink "$fd" 2>/dev/null || true; done ;;
+                esac
+            done'''
+        )
+        paths = set(output.splitlines()) if code == 0 else set()
     else:
-        step("restart", True, "server was stopped; leaving it stopped")
-    return {"backup": backup, "steps": steps, "running": get_server_status()["running"]}
+        pid = str(get_server_status().get("pid", ""))
+        paths = set()
+        if pid.isdecimal():
+            for fd in (Path("/proc") / pid / "fd").glob("*"):
+                try:
+                    paths.add(os.readlink(fd))
+                except OSError:
+                    continue
+    observed = {}
+    for mod_id, item in catalog["deployed"].items():
+        files = [name for name in item["files"] if name.lower().endswith(".pak")]
+        matches = [name for name in files if str(library.pak_dir / name) in paths]
+        if matches:
+            observed[mod_id] = matches
+    return observed
+
+
+def recover_mod_files(library: ModLibrary, job: dict) -> None:
+    catalog = library.catalog()
+    if catalog.get("last_operation") == job["id"]:
+        if library.transaction.is_dir():
+            library.clear_transaction()
+        if job["was_running"]:
+            start_after_mod_deployment()
+            job["observed_packages"] = observed_mod_packages(library, catalog)
+        job.update(success=True, message="MOD 部署已完成")
+        return
+    if library.transaction.is_dir():
+        record_mod_step(job, "rollback", None, "正在恢复上一次部署的文件")
+        if (library.transaction / "swapping.json").is_file():
+            stop_for_mod_deployment()
+        library.rollback()
+        job["rolled_back"] = True
+    if job["was_running"]:
+        start_after_mod_deployment()
+    if job.get("rolled_back"):
+        record_mod_step(job, "rollback", True, "已恢复原 MOD 文件和原服务状态")
+
+
+def run_mod_deployment(job: dict, lock, recovering: bool = False) -> None:
+    library = mod_library()
+    try:
+        if recovering:
+            job.update(success=False, message="面板在应用过程中退出，正在恢复原配置")
+            recover_mod_files(library, job)
+            return
+
+        catalog = library.catalog()
+        record_mod_step(job, "prepare", None, "正在检查 MOD 文件与目标目录")
+        library.prepare(catalog, job["id"], job["was_running"])
+        record_mod_step(job, "prepare", True, "文件已通过部署预检")
+        if job["was_running"]:
+            record_mod_step(job, "save", None, "正在请求游戏保存")
+            output = rcon_command("Save")
+            if output.startswith("[RCON Error]"):
+                raise RuntimeError(f"游戏未确认保存，已取消部署：{output}")
+            record_mod_step(job, "save", True, output or "已保存")
+        record_mod_step(job, "stop", None, "正在确认游戏已停止")
+        stop_for_mod_deployment()
+        record_mod_step(job, "stop", True, "游戏已停止")
+        record_mod_step(job, "backup", None, "正在备份当前世界")
+        if find_world_dirs(ACTIVE_SAVEGAMES_DIR):
+            backup = backup_current_save("before-mod-restart")
+            job["backup_id"] = backup["id"]
+            record_mod_step(job, "backup", True, backup["id"])
+        else:
+            record_mod_step(job, "backup", True, "尚无世界存档")
+
+        record_mod_step(job, "deploy", None, "正在切换游戏读取的 MOD 文件")
+        library.swap()
+        record_mod_step(job, "deploy", True, "已切换部署目录")
+        if job["was_running"]:
+            record_mod_step(job, "start", None, "正在等待 Palworld 启动")
+            start_after_mod_deployment()
+            record_mod_step(job, "start", True, "Palworld 已就绪")
+        else:
+            record_mod_step(job, "start", True, "服务器保持停止")
+        library.commit_deployment(catalog, job["id"])
+        if job["was_running"]:
+            job["observed_packages"] = observed_mod_packages(library, catalog)
+        job["server_start_time"] = get_server_status().get("start_time", "")
+        job.update(success=True, message=(
+            "MOD 已部署，Palworld 已恢复运行" if job["was_running"] else "MOD 已部署，服务器保持停止"
+        ))
+        library.clear_transaction()
+        library.clean_packages(catalog)
+    except Exception as exc:
+        job.update(success=False, message=str(exc))
+        for step in reversed(job["steps"]):
+            if step["success"] is None:
+                step.update(success=False, message=str(exc))
+                break
+        try:
+            recover_mod_files(library, job)
+            if job.get("rolled_back"):
+                job["message"] += "。已恢复之前的 MOD 文件。"
+        except Exception as recovery_exc:
+            job["message"] += f"。自动恢复失败：{recovery_exc}"
+            record_mod_step(job, "rollback", False, str(recovery_exc))
+    finally:
+        try:
+            job.update(running=False, server_running=bool(get_server_status().get("running")), finished_at=iso_now())
+            save_mod_job(job)
+            audit_event(
+                "mods.apply_restart", bool(job["success"]), source_ip=job.get("source_ip", ""),
+                backup_id=job.get("backup_id"), running=job["server_running"],
+                rolled_back=job.get("rolled_back", False), message=job["message"],
+            )
+        finally:
+            release_save_operation_lock(lock)
+
+
+def recover_interrupted_mod_deployment() -> None:
+    if not get_mod_job().get("running"):
+        return
+    try:
+        lock = acquire_save_operation_lock("mods-recovery")
+    except SaveOperationBusy:
+        return
+    job = get_mod_job()
+    if not job.get("running"):
+        release_save_operation_lock(lock)
+        return
+    try:
+        threading.Thread(target=run_mod_deployment, args=(job, lock, True), name="mods-recovery", daemon=True).start()
+    except Exception:
+        release_save_operation_lock(lock)
+        raise
+
+
+def start_mod_deployment() -> dict:
+    lock = acquire_save_operation_lock("mods-deployment")
+    try:
+        library = mod_library()
+        previous_job = get_mod_job()
+        if previous_job.get("running"):
+            raise SaveOperationBusy("MOD 部署正在进行，请刷新进度")
+        if library.transaction.is_dir():
+            if not previous_job.get("id"):
+                raise RuntimeError("找不到待恢复的 MOD 部署记录")
+            previous_job.update(running=True, success=None, message="正在恢复上一次部署")
+            save_mod_job(previous_job)
+            try:
+                threading.Thread(target=run_mod_deployment, args=(previous_job, lock, True),
+                                 name="mods-recovery", daemon=True).start()
+            except Exception:
+                previous_job.update(running=False, success=False, message="无法启动 MOD 恢复任务")
+                save_mod_job(previous_job)
+                raise
+            return previous_job
+        if not (PALWORLD_DIR / "PalServer.sh").is_file():
+            raise ValueError("请等待 Palworld 安装完成后再部署 MOD")
+        if not library.pending(library.catalog()):
+            raise ValueError("没有待部署的 MOD 变更")
+        status = get_server_status()
+        if not status.get("running") and not mod_game_is_stopped():
+            raise ValueError("Palworld 正在启动或停止，请稍后重试")
+        job = {
+            "id": uuid4().hex, "running": True, "success": None, "steps": [],
+            "message": "正在应用 MOD 变更", "was_running": bool(status.get("running")),
+            "server_running": bool(status.get("running")), "started_at": iso_now(),
+            "source_ip": (request.headers.get("X-Forwarded-For") or request.remote_addr or "").split(",")[0].strip(),
+        }
+        save_mod_job(job)
+        try:
+            threading.Thread(target=run_mod_deployment, args=(job, lock), name="mods-deployment", daemon=True).start()
+        except Exception:
+            job.update(running=False, success=False, message="无法启动 MOD 部署任务")
+            save_mod_job(job)
+            raise
+        return job
+    except BaseException:
+        release_save_operation_lock(lock)
+        raise
 
 
 def copytree_clean(source: Path, target: Path) -> None:
@@ -3300,130 +3019,95 @@ def api_mods_status():
 @app.route("/api/mods/list")
 def api_mods_list():
     try:
-        return jsonify({"success": True, "mods": list_mods()})
+        mods, trash = mod_library().listing()
+        return jsonify({"success": True, "mods": mods, "trash": trash})
     except Exception as exc:
         return jsonify({"success": False, "message": str(exc)}), 500
+
+
+def mutate_mod(action: str, operation, message: str, **details):
+    try:
+        with save_operation_lock():
+            if get_mod_job().get("running") or mod_library().transaction.is_dir():
+                raise SaveOperationBusy("MOD 部署尚未结束，请先查看部署进度")
+            result = operation()
+        if result.get("mod"):
+            details["mod_id"] = result["mod"]["id"]
+        audit_event(f"mods.{action}", True, **details)
+        return jsonify({"success": True, "message": message, **result})
+    except SaveOperationBusy as exc:
+        status, error = 409, str(exc)
+    except ValueError as exc:
+        status, error = 400, str(exc)
+    except Exception as exc:
+        status, error = 500, str(exc)
+    audit_event(f"mods.{action}", False, message=error, **details)
+    return jsonify({"success": False, "message": error}), status
 
 
 @app.route("/api/mods/upload", methods=["POST"])
 def api_mods_upload():
-    file_storage = request.files.get("file")
+    upload = request.files.get("file")
+    if not upload:
+        return jsonify({"success": False, "message": "请选择 PAK 或 ZIP 文件"}), 400
+    replace_id = str(request.form.get("replace_id", "")).strip()
     name = str(request.form.get("name", "")).strip()
     notes = str(request.form.get("notes", "")).strip()
-    if not file_storage:
-        return jsonify({"success": False, "message": "请选择 .pak、.sig 或 .zip MOD 文件"}), 400
-    try:
-        with save_operation_lock():
-            mod = upload_mod(file_storage, name=name, notes=notes)
-        audit_event("mods.upload", True, mod_id=mod["id"], filename=file_storage.filename, mod_type=mod.get("type"))
-        return jsonify({"success": True, "mod": mod, "message": "MOD 上传并导入完成"})
-    except SaveOperationBusy as exc:
-        audit_event("mods.upload", False, filename=file_storage.filename, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 409
-    except ValueError as exc:
-        audit_event("mods.upload", False, filename=file_storage.filename, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 400
-    except Exception as exc:
-        audit_event("mods.upload", False, filename=file_storage.filename, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 500
+    return mutate_mod(
+        "replace" if replace_id else "upload",
+        lambda: {"mod": mod_library().upload(upload, name, notes, replace_id)},
+        "MOD 文件已更新" if replace_id else "MOD 已导入，默认禁用",
+        filename=upload.filename, mod_id=replace_id,
+    )
 
 
 @app.route("/api/mods/enable", methods=["POST"])
+@app.route("/api/mods/disable", methods=["POST"])
 def api_mods_enable():
     data = request.get_json(silent=True) or {}
     mod_id = str(data.get("mod_id", "")).strip()
-    allow_official = bool(data.get("allow_official"))
-    if not mod_id:
-        return jsonify({"success": False, "message": "缺少 mod_id"}), 400
-    try:
-        with save_operation_lock():
-            mod = set_mod_enabled(mod_id, True, allow_official=allow_official)
-        audit_event("mods.enable", True, mod_id=mod_id, mod_type=mod.get("type"))
-        return jsonify({"success": True, "mod": mod, "message": "MOD 已启用，重启服务器后生效"})
-    except SaveOperationBusy as exc:
-        audit_event("mods.enable", False, mod_id=mod_id, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 409
-    except ValueError as exc:
-        audit_event("mods.enable", False, mod_id=mod_id, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 400
-    except Exception as exc:
-        audit_event("mods.enable", False, mod_id=mod_id, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 500
-
-
-@app.route("/api/mods/disable", methods=["POST"])
-def api_mods_disable():
-    data = request.get_json(silent=True) or {}
-    mod_id = str(data.get("mod_id", "")).strip()
-    if not mod_id:
-        return jsonify({"success": False, "message": "缺少 mod_id"}), 400
-    try:
-        with save_operation_lock():
-            mod = set_mod_enabled(mod_id, False)
-        audit_event("mods.disable", True, mod_id=mod_id, mod_type=mod.get("type"))
-        return jsonify({"success": True, "mod": mod, "message": "MOD 已禁用，重启服务器后生效"})
-    except SaveOperationBusy as exc:
-        audit_event("mods.disable", False, mod_id=mod_id, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 409
-    except ValueError as exc:
-        audit_event("mods.disable", False, mod_id=mod_id, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 400
-    except Exception as exc:
-        audit_event("mods.disable", False, mod_id=mod_id, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 500
+    enabled = request.path.endswith("/enable")
+    return mutate_mod(
+        "enable" if enabled else "disable",
+        lambda: {"mod": mod_library().enable(mod_id, enabled)},
+        "已标记启用，请应用变更" if enabled else "已标记禁用，请应用变更",
+        mod_id=mod_id,
+    )
 
 
 @app.route("/api/mods/<mod_id>", methods=["DELETE"])
 def api_mods_delete(mod_id: str):
-    try:
-        with save_operation_lock():
-            mod = delete_mod(mod_id)
-        audit_event("mods.delete", True, mod_id=mod_id)
-        return jsonify({"success": True, "mod": mod, "message": "MOD 已移入废纸篓，重启服务器后生效"})
-    except SaveOperationBusy as exc:
-        audit_event("mods.delete", False, mod_id=mod_id, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 409
-    except ValueError as exc:
-        audit_event("mods.delete", False, mod_id=mod_id, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 400
-    except Exception as exc:
-        audit_event("mods.delete", False, mod_id=mod_id, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 500
+    return mutate_mod(
+        "delete", lambda: {"mod": mod_library().delete(mod_id)},
+        "MOD 已移入废纸篓", mod_id=mod_id,
+    )
+
+
+@app.route("/api/mods/restore", methods=["POST"])
+def api_mods_restore():
+    data = request.get_json(silent=True) or {}
+    trash_id = str(data.get("trash_id", "")).strip()
+    return mutate_mod(
+        "restore", lambda: {"mod": mod_library().restore(trash_id)},
+        "MOD 已恢复到库中，当前为禁用状态", trash_id=trash_id,
+    )
 
 
 @app.route("/api/mods/empty_trash", methods=["POST"])
 def api_mods_empty_trash():
-    try:
-        with save_operation_lock():
-            count = empty_mod_trash()
-        audit_event("mods.empty_trash", True, count=count)
-        return jsonify({"success": True, "count": count, "message": f"已清理 {count} 个废纸篓项目"})
-    except SaveOperationBusy as exc:
-        audit_event("mods.empty_trash", False, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 409
-    except Exception as exc:
-        audit_event("mods.empty_trash", False, message=str(exc))
-        return jsonify({"success": False, "message": str(exc)}), 500
+    return mutate_mod("empty_trash", lambda: {"count": mod_library().empty_trash()}, "MOD 废纸篓已清理")
 
 
 @app.route("/api/mods/apply_restart", methods=["POST"])
 def api_mods_apply_restart():
     try:
-        with save_operation_lock():
-            result = restart_for_mods()
-        audit_event(
-            "mods.apply_restart",
-            True,
-            backup_id=(result.get("backup") or {}).get("id"),
-            running=result.get("running"),
-        )
-        message = "服务器已重启，MOD 变更已应用" if result.get("running") else "MOD 变更已应用，服务器保持停止"
-        return jsonify({"success": True, "message": message, **result})
+        job = start_mod_deployment()
+        return jsonify({"success": True, "message": job["message"], "job": job}), 202
     except SaveOperationBusy as exc:
-        audit_event("mods.apply_restart", False, message=str(exc))
         return jsonify({"success": False, "message": str(exc)}), 409
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
     except Exception as exc:
-        audit_event("mods.apply_restart", False, message=str(exc))
         return jsonify({"success": False, "message": str(exc)}), 500
 
 

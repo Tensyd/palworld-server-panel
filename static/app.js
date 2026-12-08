@@ -33,8 +33,10 @@ const state = {
     installLoadPromise: null,
     modStatus: null,
     mods: [],
-    modLoading: false,
+    modLoadPromise: null,
     modBusy: false,
+    modTrash: [],
+    modUploadTarget: null,
     theme: ["light", "dark"].includes(savedTheme) ? savedTheme : "system",
     motion: ["light", "off"].includes(savedMotion) ? savedMotion : "luxe",
     rawLogLines: [],
@@ -1848,61 +1850,99 @@ async function pollInstallProgress(token = state.progressToken) {
 }
 
 function modTypeLabel(type) {
-    if (type === "official") return "官方 Info.json";
+    if (type === "official") return "官方 MOD";
     if (type === "sig") return "签名文件";
     return "PAK";
 }
 
+function modSourceLabel(source) {
+    return { uploaded: "上传导入", discovered: "服务器目录", workshop: "Steam 创意工坊" }[source] || source || "-";
+}
+
+function modOperationBusy() {
+    return state.modBusy || Boolean(state.modStatus?.job?.running);
+}
+
 function setModControlsBusy(isBusy) {
     state.modBusy = isBusy;
-    const panel = $("#tab-mods .panel");
-    if (panel) panel.classList.toggle("is-working", isBusy);
-    ["#refreshModsBtn", "#uploadModBtn", "#applyModsRestartBtn", "#emptyModTrashBtn"].forEach((selector) => {
-        const button = $(selector);
-        if (!button) return;
-        button.disabled = isBusy;
-        button.classList.toggle("is-busy", isBusy);
-    });
-    $$("#modList button").forEach((button) => {
-        button.disabled = isBusy;
-        button.classList.toggle("is-busy", isBusy);
-    });
+    renderModStatus();
 }
 
 function renderModStatus() {
     const status = state.modStatus || {};
-    $("#modBackend").textContent = status.backend || "-";
-    $("#modMode").textContent = status.mode || "-";
-    $("#modCount").textContent = String(status.mods_count ?? state.mods.length ?? 0);
-    $("#modEnabledCount").textContent = `已启用 ${status.enabled_count ?? state.mods.filter((mod) => mod.enabled).length} 个`;
+    const pending = status.pending_count ?? state.mods.filter((mod) => mod.needs_restart).length;
+    const busy = modOperationBusy();
+    const running = status.server_running === true;
+    $("#modBackend").textContent = status.backend === "docker" ? "Docker" : status.backend === "systemd" ? "systemd" : status.backend || "-";
+    $("#modMode").textContent = status.installed === false ? "游戏未安装" : status.installed === true ? (running ? "游戏运行中" : "游戏已停止") : "正在读取游戏状态";
+    $("#modCount").textContent = String(status.mods_count ?? state.mods.length);
+    $("#modEnabledCount").textContent = `计划启用 ${status.enabled_count ?? state.mods.filter((mod) => mod.enabled).length} 个`;
+    $("#modPendingCount").textContent = String(pending);
+    $("#modPendingHint").textContent = pending ? (running ? "需应用并重启" : "需应用，仍保持停服") : "没有待应用变更";
     $("#modPakDir").textContent = status.pak_enabled_dir || "-";
-    const warning = $("#modWarning");
-    if (warning) {
-        warning.textContent = status.warning || "PAK MOD 通常需要客户端也安装同款 MOD；启用、禁用、删除后需要重启服务器。";
-    }
-    const applyButton = $("#applyModsRestartBtn");
-    if (applyButton) {
-        applyButton.disabled = state.modBusy || !state.mods.length;
-        applyButton.title = state.mods.length ? "备份当前存档并重启服务器，让 MOD 变更生效" : "暂无 MOD 可应用";
-    }
+    $("#modWarning").textContent = status.warning || "";
+
+    const job = status.job;
+    const jobInfo = $("#modJob");
+    jobInfo.hidden = !job?.message;
+    $("#modJobMessage").textContent = job?.message || "";
+    $("#modJobProgressBtn").hidden = !job?.running;
+
+    $("#tab-mods .panel").classList.toggle("is-working", busy);
+    $("#uploadModBtn").disabled = !state.modStatus || busy;
+    $("#emptyModTrashBtn").disabled = busy || !state.modTrash.length;
+    const apply = $("#applyModsRestartBtn");
+    apply.textContent = status.installed === true && !running ? "应用变更" : "应用并重启";
+    apply.disabled = !state.modStatus || busy || status.installed === false || !(status.needs_restart ?? pending > 0);
+    $$("#modList button, #modTrashList button").forEach((button) => {
+        button.disabled = busy || button.dataset.unavailable === "true";
+    });
 }
 
-function renderMods() {
-    renderModStatus();
+function modCardState(mod) {
+    if (mod.needs_restart) return { text: mod.enabled ? "待部署" : "待停用", tone: "warning" };
+    if (mod.deployed) return { text: "已部署", tone: "success" };
+    if (mod.can_enable === false && mod.type === "official") return { text: "仅归档", tone: "" };
+    return { text: mod.enabled ? "待部署" : "未启用", tone: mod.enabled ? "warning" : "" };
+}
+
+function createModButton(label, className, onClick) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.textContent = label;
+    button.setAttribute("data-glass-action", "");
+    button.addEventListener("click", () => onClick(button));
+    return button;
+}
+
+function renderModList() {
     const list = $("#modList");
-    if (!list) return;
-    const mods = state.mods || [];
+    const search = $("#modSearch").value.trim().toLowerCase();
+    const filter = $("#modFilter").value;
+    const mods = state.mods.filter((mod) => {
+        if (filter === "pending" && !mod.needs_restart) return false;
+        if (filter === "deployed" && !mod.deployed) return false;
+        if (filter === "disabled" && (mod.enabled || mod.deployed)) return false;
+        if (!search) return true;
+        return [mod.name, mod.id, mod.package_name, mod.version, mod.notes]
+            .some((value) => String(value || "").toLowerCase().includes(search));
+    });
+
     if (!mods.length) {
         const empty = document.createElement("div");
         empty.className = "empty mod-empty";
-        empty.textContent = "还没有导入 MOD。可以上传 .pak、.sig 或包含 Info.json 的 .zip。";
+        empty.textContent = state.mods.length
+            ? "没有匹配的 MOD。"
+            : "还没有导入 MOD。可上传 .pak 文件，或包含配套文件或 Info.json 的 .zip。";
         list.replaceChildren(empty);
         return;
     }
 
     list.replaceChildren(...mods.map((mod) => {
         const card = document.createElement("article");
-        card.className = `mod-card ${mod.enabled ? "is-enabled" : ""} ${mod.type === "official" ? "is-official" : ""}`.trim();
+        card.className = `mod-card${mod.deployed ? " is-enabled" : ""}`;
+        card.dataset.modId = mod.id;
 
         const head = document.createElement("div");
         head.className = "mod-card-head";
@@ -1911,276 +1951,374 @@ function renderMods() {
         title.textContent = mod.name || mod.package_name || mod.id;
         const subtitle = document.createElement("p");
         subtitle.className = "muted";
-        subtitle.textContent = mod.type === "official"
-            ? `PackageName: ${mod.package_name || "-"}${mod.version ? ` · v${mod.version}` : ""}`
-            : `MOD ID: ${mod.id}`;
+        subtitle.textContent = mod.package_name || mod.id;
         titleWrap.append(title, subtitle);
         const badge = document.createElement("span");
-        badge.className = `soft-pill ${mod.enabled ? "is-success" : ""}`.trim();
-        badge.textContent = mod.enabled ? "已启用" : "已禁用";
+        const { text, tone } = modCardState(mod);
+        badge.className = `soft-pill${tone ? " is-" + tone : ""}`;
+        badge.textContent = text;
         head.append(titleWrap, badge);
 
         const meta = document.createElement("div");
         meta.className = "save-slot-meta mod-meta";
         meta.append(
             createSaveMeta("类型", modTypeLabel(mod.type)),
+            createSaveMeta("来源", modSourceLabel(mod.source)),
             createSaveMeta("大小", formatBytes(mod.size_bytes)),
-            createSaveMeta("更新时间", formatOptional(mod.updated_at)),
-            createSaveMeta("重启", mod.needs_restart ? "需要" : "不需要")
         );
+        if (mod.version) meta.append(createSaveMeta("版本", mod.version));
+        card.append(head, meta);
 
-        const compatibility = document.createElement("p");
-        compatibility.className = mod.type === "official" ? "mod-compat is-warning" : "mod-compat";
-        compatibility.textContent = mod.compatibility || "启用后需要重启服务器；多数 MOD 也要求玩家客户端安装同款文件。";
-
-        const notes = document.createElement("p");
-        notes.className = "save-notes";
-        notes.textContent = mod.notes || (Array.isArray(mod.files) && mod.files.length ? mod.files.map((file) => file.name).join(", ") : "无备注");
+        if (mod.compatibility) {
+            const compatibility = document.createElement("p");
+            compatibility.className = mod.can_enable === false ? "mod-compat is-warning" : "mod-compat";
+            compatibility.textContent = mod.compatibility;
+            card.appendChild(compatibility);
+        }
+        if (mod.notes) {
+            const notes = document.createElement("p");
+            notes.className = "save-notes";
+            notes.textContent = mod.notes;
+            card.appendChild(notes);
+        }
+        if (Array.isArray(mod.files) && mod.files.length) {
+            const files = document.createElement("p");
+            files.className = "muted mod-files";
+            files.textContent = mod.files.map((file) => file.name || file).join(" · ");
+            card.appendChild(files);
+        }
 
         const actions = document.createElement("div");
         actions.className = "save-slot-actions mod-actions";
-        const toggleButton = document.createElement("button");
-        toggleButton.className = mod.enabled ? "secondary" : "primary";
-        toggleButton.type = "button";
-        toggleButton.textContent = mod.enabled ? "禁用" : "启用";
-        toggleButton.addEventListener("click", () => toggleMod(mod, toggleButton));
-
-        const deleteButton = document.createElement("button");
-        deleteButton.className = "secondary danger-soft";
-        deleteButton.type = "button";
-        deleteButton.textContent = "移入废纸篓";
-        deleteButton.addEventListener("click", () => deleteMod(mod, deleteButton));
-        actions.append(toggleButton, deleteButton);
-
-        card.append(head, meta, compatibility, notes, actions);
+        const toggle = createModButton(mod.enabled ? "禁用" : "启用", mod.enabled ? "secondary" : "primary", (button) => toggleMod(mod, button));
+        if (!mod.enabled && (mod.can_enable === false || state.modStatus?.installed === false)) {
+            toggle.dataset.unavailable = "true";
+            toggle.title = mod.can_enable === false ? (mod.compatibility || "此 MOD 当前只能归档") : "安装游戏后可启用 MOD";
+        }
+        actions.append(
+            toggle,
+            createModButton("替换文件", "secondary", () => pickModUpload(mod)),
+            createModButton("移入废纸篓", "secondary danger-soft", (button) => deleteMod(mod, button)),
+        );
+        card.appendChild(actions);
         return card;
     }));
 }
 
-async function loadMods(showLoading = true) {
-    if (state.modLoading) return;
-    state.modLoading = true;
-    if (showLoading) setMessage($("#modMsg"), "正在读取 MOD 状态...");
-    try {
-        const [statusData, listData] = await Promise.all([
-            api("/api/mods/status"),
-            api("/api/mods/list"),
-        ]);
-        state.modStatus = statusData.status || {};
-        updateUploadLimit("mod", statusData);
-        state.mods = listData.mods || [];
-        renderMods();
-        if (showLoading) setMessage($("#modMsg"), "MOD 信息已刷新。", "success");
-    } catch (error) {
-        setMessage($("#modMsg"), error.message, "error");
-        showToast(error.message, "error");
-    } finally {
-        state.modLoading = false;
+function renderModTrash() {
+    const items = state.modTrash;
+    $("#modTrashCount").textContent = String(items.length);
+    const list = $("#modTrashList");
+    if (!items.length) {
+        const empty = document.createElement("p");
+        empty.className = "empty";
+        empty.textContent = "废纸篓为空。";
+        list.replaceChildren(empty);
+        return;
     }
+
+    list.replaceChildren(...items.map((item) => {
+        const row = document.createElement("div");
+        row.className = "mod-trash-item";
+        const description = document.createElement("div");
+        const name = document.createElement("strong");
+        name.textContent = item.name || item.id;
+        const detail = document.createElement("p");
+        detail.className = "muted";
+        detail.textContent = [
+            modTypeLabel(item.type),
+            item.version,
+            item.size_bytes == null ? "" : formatBytes(item.size_bytes),
+            item.deleted_at ? formatAuditTime(item.deleted_at) : "",
+        ].filter(Boolean).join(" · ");
+        description.append(name, detail);
+        row.append(description, createModButton("恢复到库", "secondary", (button) => restoreMod(item, button)));
+        return row;
+    }));
+}
+
+function loadMods(showLoading = true, refresh = false) {
+    if (state.modLoadPromise && !refresh) return state.modLoadPromise;
+    if (showLoading) setMessage($("#modMsg"), "正在读取 MOD 状态...");
+    const promise = (async () => {
+        try {
+            const [statusData, listData] = await Promise.all([
+                api("/api/mods/status"),
+                api("/api/mods/list"),
+            ]);
+            if (state.modLoadPromise !== promise) return;
+            const status = statusData.status || {};
+            const mods = listData.mods || [];
+            const trash = listData.trash || [];
+            const modsChanged = !state.modStatus || status.installed !== state.modStatus.installed
+                || JSON.stringify(mods) !== JSON.stringify(state.mods);
+            const trashChanged = !state.modStatus || JSON.stringify(trash) !== JSON.stringify(state.modTrash);
+            state.modStatus = status;
+            updateUploadLimit("mod", statusData);
+            state.mods = mods;
+            state.modTrash = trash;
+            if (modsChanged) renderModList();
+            if (trashChanged) renderModTrash();
+            renderModStatus();
+            if (showLoading) setMessage($("#modMsg"), "MOD 信息已刷新。", "success");
+        } catch (error) {
+            if (state.modLoadPromise !== promise) return;
+            if (showLoading || !state.modStatus) {
+                setMessage($("#modMsg"), error.message, "error");
+                showToast(error.message, "error");
+            }
+        } finally {
+            if (state.modLoadPromise === promise) state.modLoadPromise = null;
+        }
+    })();
+    state.modLoadPromise = promise;
+    return promise;
+}
+
+function pickModUpload(mod = null) {
+    if (modOperationBusy()) return;
+    state.modUploadTarget = mod;
+    $("#modUploadInput").click();
 }
 
 async function uploadMod() {
-    if (state.modBusy) return;
     const input = $("#modUploadInput");
-    const file = input?.files?.[0];
-    if (!file) return;
-    const lower = file.name.toLowerCase();
-    if (![".pak", ".sig", ".zip"].some((suffix) => lower.endsWith(suffix))) {
-        setMessage($("#modMsg"), "只支持上传 .pak、.sig 或 .zip MOD 文件。", "error");
-        showToast("MOD 文件格式不支持", "error");
-        input.value = "";
+    const file = input.files[0];
+    const target = state.modUploadTarget;
+    state.modUploadTarget = null;
+    input.value = "";
+    if (!file || modOperationBusy()) return;
+
+    let validationError = "";
+    if (!/\.(pak|zip)$/i.test(file.name)) {
+        validationError = "请选择 .pak 或 .zip。签名文件请与同名 PAK 一起打包为 ZIP。";
+    } else if (!file.size) {
+        validationError = "不能上传空文件。";
+    } else if (file.size > state.modUploadMaxBytes) {
+        validationError = `MOD 文件不能超过 ${formatBytes(state.modUploadMaxBytes)}。`;
+    }
+    if (validationError) {
+        setMessage($("#modMsg"), validationError, "error");
+        showToast(validationError, "error");
         return;
     }
 
-    if (file.size > state.modUploadMaxBytes) {
-        setMessage($("#modMsg"), `MOD 文件不能超过 ${formatBytes(state.modUploadMaxBytes)}。`, "error");
-        showToast("MOD 文件太大", "error");
-        input.value = "";
-        return;
-    }
-
-    const defaultName = file.name.replace(/\.(pak|sig|zip)$/i, "");
+    const label = target ? "替换 MOD 文件" : "上传 MOD";
     const values = await openDialog({
-        eyebrow: "Mod Upload",
-        title: "上传 MOD",
-        text: `已选择：${file.name}\nPAK MOD 通常需要玩家客户端也安装同款 MOD；官方 Info.json 包在 Linux/Docker 后端有兼容风险。`,
-        submitText: "上传并导入",
+        title: label,
+        text: `${file.name} · ${formatBytes(file.size)}（上传上限 ${formatBytes(state.modUploadMaxBytes)}）\n${target
+            ? `替换「${target.name || target.id}」的文件。已部署的文件在应用变更时才会替换。`
+            : "文件先导入 MOD 库，需要时再启用。"}`,
+        submitText: target ? "导入替换文件" : "导入 MOD",
         fields: [
-            { name: "name", label: "MOD 名称", required: true, value: defaultName },
-            { name: "notes", label: "备注", type: "textarea", placeholder: "可留空，例如来源、版本、是否需要客户端安装" },
+            { name: "name", label: "MOD 名称", required: true, value: target?.name || file.name.replace(/\.(pak|zip)$/i, "") },
+            { name: "notes", label: "备注", type: "textarea", value: target?.notes || "", placeholder: "可填写来源、版本和客户端要求" },
         ],
     });
-    if (!values) {
-        input.value = "";
-        return;
-    }
+    if (!values || modOperationBusy()) return;
 
     const formData = new FormData();
     formData.append("file", file);
     formData.append("name", values.name.trim());
     formData.append("notes", values.notes || "");
+    if (target) formData.append("replace_id", target.id);
 
     setModControlsBusy(true);
-    state.activeAbortController = new AbortController();
-    openProgressDialog(
-        "上传 MOD",
-        ["选择文件", "上传", "识别类型", "刷新列表"],
-        "面板只会移动 .pak/.sig 或 Info.json 包，不会执行 MOD 内任何脚本。",
-        { cancelable: true, onCancel: abortActiveRequest }
-    );
-    setProgressStep(0, "done", file.name);
-    setProgressStep(1, "active", "正在上传...");
-    setMessage($("#modMsg"), `正在上传 ${file.name}...`);
+    openProgressDialog(label, ["上传并检查文件", "刷新列表"], "正在导入 MOD 库。");
+    const token = state.progressToken;
+    setProgressStep(0, "active", file.name);
     try {
-        const data = await api("/api/mods/upload", { method: "POST", feedback: "#uploadModBtn", body: formData, controller: state.activeAbortController, timeout: 0 });
-        setProgressStep(1, "done", "上传完成");
-        setProgressStep(2, "done", `${modTypeLabel(data.mod?.type)} 已导入`);
-        setProgressStep(3, "active", "正在刷新列表...");
-        showToast(data.message || "MOD 上传完成", "success");
-        await loadMods(false);
-        setProgressStep(3, "done", "列表已刷新");
-        finishProgressDialog(data.message || "MOD 上传并导入完成", "success");
-        setMessage($("#modMsg"), data.message || "MOD 上传并导入完成，重启服务器后生效。", "success");
+        const data = await api("/api/mods/upload", { method: "POST", feedback: "#uploadModBtn", body: formData, timeout: 0 });
+        const message = data.message || "MOD 已导入库。";
+        setMessage($("#modMsg"), message, "success");
+        if (state.progressToken === token) {
+            setProgressStep(0, "done", message);
+            setProgressStep(1, "active", "正在刷新列表");
+        }
+        await loadMods(false, true);
+        if (state.progressToken === token) {
+            setProgressStep(1, "done", "列表已刷新");
+            finishProgressDialog(message, "success");
+        }
     } catch (error) {
-        setProgressStep(1, "error", error.message);
-        finishProgressDialog(error.message, "error");
+        setMessage($("#modMsg"), error.message, "error");
+        showToast(error.message, "error");
+        if (state.progressToken === token) {
+            setProgressStep(0, "error", error.message);
+            finishProgressDialog(error.message, "error");
+        }
+    } finally {
+        setModControlsBusy(false);
+    }
+}
+
+async function runModMutation(path, options, pendingMessage) {
+    if (modOperationBusy()) return;
+    setModControlsBusy(true);
+    setMessage($("#modMsg"), pendingMessage);
+    try {
+        const data = await api(path, options);
+        const text = data.message || "MOD 库已更新。";
+        await loadMods(false, true);
+        setMessage($("#modMsg"), text, "success");
+        showToast(text, "success");
+    } catch (error) {
         setMessage($("#modMsg"), error.message, "error");
         showToast(error.message, "error");
     } finally {
-        input.value = "";
-        state.activeAbortController = null;
         setModControlsBusy(false);
     }
 }
 
 async function toggleMod(mod, feedback) {
-    if (state.modBusy) return;
+    if (modOperationBusy() || (!mod.enabled && mod.can_enable === false)) return;
     const enabling = !mod.enabled;
-    const isOfficial = mod.type === "official";
+    const action = enabling ? "启用" : "禁用";
     const confirmed = await openDialog({
-        eyebrow: "Mod Manager",
-        title: `${enabling ? "启用" : "禁用"} MOD：${mod.name || mod.id}`,
-        text: isOfficial && enabling
-            ? "官方 Info.json 服务端 MOD 目前官方标注仅 Windows dedicated server 支持。当前 Linux/Docker 后端允许受控启用，但可能无效或导致服务器异常。确认后才会写入 ActiveModList。"
-            : "启用或禁用 MOD 只会移动受管理的文件。变更需要重启 Palworld 后生效。",
-        submitText: enabling ? "确认启用" : "确认禁用",
-        danger: isOfficial && enabling,
+        title: `${action} MOD「${mod.name || mod.id}」`,
+        text: enabling
+            ? "此 MOD 会列入下次部署。应用变更时才会更新游戏目录。"
+            : "此 MOD 会从下次部署移除，文件仍保留在 MOD 库。",
+        submitText: `确认${action}`,
     });
     if (!confirmed) return;
-
-    setModControlsBusy(true);
-    setMessage($("#modMsg"), `${enabling ? "正在启用" : "正在禁用"} MOD...`);
-    try {
-        const data = await api(enabling ? "/api/mods/enable" : "/api/mods/disable", {
-            method: "POST",
-            feedback,
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mod_id: mod.id, allow_official: isOfficial && enabling }),
-        });
-        setMessage($("#modMsg"), data.message || "MOD 状态已更新，重启后生效。", "success");
-        showToast(data.message || "MOD 状态已更新", "success");
-        await loadMods(false);
-    } catch (error) {
-        setMessage($("#modMsg"), error.message, "error");
-        showToast(error.message, "error");
-    } finally {
-        setModControlsBusy(false);
-    }
+    await runModMutation(enabling ? "/api/mods/enable" : "/api/mods/disable", {
+        method: "POST",
+        feedback,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mod_id: mod.id }),
+    }, `正在${action} MOD...`);
 }
 
 async function deleteMod(mod, feedback) {
-    if (state.modBusy) return;
+    if (modOperationBusy()) return;
     const confirmed = await openDialog({
-        eyebrow: "Delete Mod",
-        title: `移入废纸篓：${mod.name || mod.id}`,
-        text: "文件会移动到面板 MOD 库的 trash 目录，不会直接物理删除。若 MOD 当前启用，重启服务器后才会完全生效。",
+        title: `移入废纸篓「${mod.name || mod.id}」`,
+        text: mod.deployed ? "可从废纸篓恢复文件。当前部署会在下次应用变更时移除。" : "可从废纸篓恢复文件。",
         submitText: "确认移入废纸篓",
         danger: true,
     });
     if (!confirmed) return;
+    await runModMutation(`/api/mods/${encodeURIComponent(mod.id)}`, { method: "DELETE", feedback }, "正在移入废纸篓...");
+}
 
-    setModControlsBusy(true);
-    setMessage($("#modMsg"), "正在移动 MOD 到废纸篓...");
-    try {
-        const data = await api(`/api/mods/${encodeURIComponent(mod.id)}`, { method: "DELETE", feedback });
-        setMessage($("#modMsg"), data.message || "MOD 已移入废纸篓。", "success");
-        showToast(data.message || "MOD 已移入废纸篓", "success");
-        await loadMods(false);
-    } catch (error) {
-        setMessage($("#modMsg"), error.message, "error");
-        showToast(error.message, "error");
-    } finally {
-        setModControlsBusy(false);
-    }
+async function restoreMod(item, feedback) {
+    await runModMutation("/api/mods/restore", {
+        method: "POST",
+        feedback,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trash_id: item.trash_id }),
+    }, "正在恢复 MOD...");
 }
 
 async function emptyModTrash() {
-    if (state.modBusy) return;
+    if (modOperationBusy() || !state.modTrash.length) return;
     const confirmed = await openDialog({
-        eyebrow: "Mod Trash",
-        title: "清理 MOD 废纸篓",
-        text: "这会永久删除面板 MOD 库 trash 目录中的项目。已启用和已禁用的 MOD 不会受影响。",
-        submitText: "确认清理",
+        title: "清空 MOD 废纸篓",
+        text: `将永久删除废纸篓中的 ${state.modTrash.length} 个项目。`,
+        submitText: "确认清空",
         danger: true,
     });
     if (!confirmed) return;
+    await runModMutation("/api/mods/empty_trash", { method: "POST", feedback: "#emptyModTrashBtn" }, "正在清空废纸篓...");
+}
 
-    setModControlsBusy(true);
-    setMessage($("#modMsg"), "正在清理 MOD 废纸篓...");
-    try {
-        const data = await api("/api/mods/empty_trash", { method: "POST", feedback: $("#emptyModTrashBtn") });
-        setMessage($("#modMsg"), data.message || "MOD 废纸篓已清理。", "success");
-        showToast(data.message || "MOD 废纸篓已清理", "success");
-        await loadMods(false);
-    } catch (error) {
-        setMessage($("#modMsg"), error.message, "error");
-        showToast(error.message, "error");
-    } finally {
-        setModControlsBusy(false);
+const modProgressLabels = ["保存并停止游戏", "备份当前存档", "部署 MOD 文件", "确认游戏状态"];
+const modProgressStage = { save: 0, stop: 0, backup: 1, deploy: 2, apply: 2, start: 3, restart: 3, status: 3 };
+
+function renderModProgress(job) {
+    for (const { step, success, message } of job.steps || []) {
+        const index = modProgressStage[step];
+        if (index === undefined) continue;
+        const done = success === true && (step !== "save" || !job.running);
+        setProgressStep(index, success === false ? "error" : done ? "done" : "active", message);
     }
+    if (job.message) $("#dialogText").textContent = job.message;
+    if (!job.running && job.success === true) {
+        $$("#interactionModal .progress-step").forEach((step, index) => {
+            if (!step.matches(".is-error, .is-done")) setProgressStep(index, "done", "无需执行");
+        });
+    }
+    if (job.running) {
+        const waiting = $$("#interactionModal .progress-step").findIndex((step) => !step.matches(".is-error, .is-done"));
+        if (waiting >= 0 && !$("#interactionModal .progress-step.is-active")) setProgressStep(waiting, "active");
+    }
+}
+
+async function pollModApply(job, token) {
+    const mine = () => state.progressToken === token;
+    const deadline = Date.now() + 360000;
+    while (mine() && Date.now() < deadline) {
+        if (job) {
+            renderModProgress(job);
+            if (!job.running && typeof job.success === "boolean") {
+                const message = job.message || (job.success ? "MOD 变更已部署" : "应用 MOD 失败");
+                if (!job.success) state.progressLastError = (job.steps || []).map((step) => step.message).filter(Boolean).join("\n") || message;
+                finishProgressDialog(message, job.success ? "success" : "error");
+                setMessage($("#modMsg"), message, job.success ? "success" : "error");
+                await loadMods(false, true);
+                await refreshAll();
+                return;
+            }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        if (!mine()) return;
+        try {
+            const data = await api("/api/mods/status", { timeout: 10000 });
+            if (!mine()) return;
+            state.modStatus = data.status || state.modStatus;
+            renderModStatus();
+            job = state.modStatus?.job;
+        } catch (error) {
+            if (mine()) $("#dialogText").textContent = `暂时无法读取进度，正在重试。${error.message}`;
+        }
+    }
+    if (mine()) finishProgressDialog("暂未取得应用结果，可返回 MOD 页面查看任务进度。", "warn");
+}
+
+function showModJobProgress() {
+    const job = state.modStatus?.job;
+    if (!job?.running) return;
+    openProgressDialog("应用 MOD 变更", modProgressLabels, job.message || "等待服务端报告进度。");
+    void pollModApply(job, state.progressToken);
 }
 
 async function applyModsRestart() {
-    if (state.modBusy) return;
+    if ($("#applyModsRestartBtn").disabled) return;
+    const running = state.modStatus?.server_running === true;
     const confirmed = await openDialog({
-        eyebrow: "Apply Mods",
-        title: "应用 MOD 变更并重启",
-        text: "面板会先尝试备份当前存档，然后重启 Palworld，让启用、禁用或删除的 MOD 生效。",
-        submitText: "备份并重启",
+        title: running ? "应用 MOD 变更并重启" : "应用 MOD 变更",
+        text: running
+            ? "面板会保存并备份当前世界，再部署变更并启动游戏。玩家将短暂断开连接。"
+            : "面板会备份当前世界并部署变更，游戏保持停止。",
+        submitText: running ? "备份并重启" : "确认应用",
         danger: true,
     });
-    if (!confirmed) return;
+    if (!confirmed || modOperationBusy()) return;
 
     setModControlsBusy(true);
-    openProgressDialog("应用 MOD 变更", ["备份当前存档", "重启服务", "等待恢复", "刷新状态"], "如果某个 MOD 不兼容，服务器可能启动失败，请查看实时日志。");
-    setProgressStep(0, "active", "正在备份当前存档...");
+    openProgressDialog("应用 MOD 变更", modProgressLabels, "正在提交任务。");
+    const token = state.progressToken;
+    let job;
     try {
-        const data = await api("/api/mods/apply_restart", { method: "POST", feedback: $("#applyModsRestartBtn") });
-        const backupStep = (data.steps || []).find((step) => step.step === "backup");
-        setProgressStep(0, backupStep?.success === false ? "error" : "done", backupStep?.message || "备份步骤完成");
-        setProgressStep(1, "done", "重启命令已执行");
-        setProgressStep(2, data.running ? "done" : "error", data.running ? "服务器已恢复运行" : "未确认服务器恢复");
-        setProgressStep(3, "active", "正在刷新状态...");
-        await refreshAll();
-        await loadMods(false);
-        setProgressStep(3, "done", "状态已刷新");
-        const hasFailedStep = (data.steps || []).some((step) => step.success === false);
-        const ok = Boolean(data.success && data.running && !hasFailedStep);
-        const resultMessage = ok
-            ? (data.message || "MOD 变更已应用，服务器已恢复运行")
-            : (data.message || "MOD 变更已提交，但未确认服务器恢复，请查看实时日志");
-        finishProgressDialog(resultMessage, ok ? "success" : "error");
-        setMessage($("#modMsg"), resultMessage, ok ? "success" : "error");
-        showToast(resultMessage, ok ? "success" : "error");
+        const data = await api("/api/mods/apply_restart", { method: "POST", feedback: "#applyModsRestartBtn" });
+        job = data.job;
+        if (!job) throw new Error("服务端没有返回 MOD 应用任务。");
+        state.modStatus = { ...state.modStatus, job };
     } catch (error) {
-        setProgressStep(1, "error", error.message);
-        finishProgressDialog(error.message, "error");
         setMessage($("#modMsg"), error.message, "error");
         showToast(error.message, "error");
+        if (state.progressToken === token) {
+            setProgressStep(0, "error", error.message);
+            finishProgressDialog(error.message, "error");
+        }
+        await loadMods(false, true);
     } finally {
         setModControlsBusy(false);
     }
+    if (job && state.progressToken === token) await pollModApply(job, token);
 }
+
 
 function toggleLogAutoRefresh() {
     state.logAutoRefresh = !state.logAutoRefresh;
@@ -3303,12 +3441,19 @@ function bindEvents() {
     });
     $("#saveUploadInput").addEventListener("change", uploadSaveSlot);
     $("#refreshModsBtn").addEventListener("click", () => loadMods(true));
-    $("#uploadModBtn").addEventListener("click", () => {
-        if (!state.modBusy) $("#modUploadInput").click();
-    });
+    $("#uploadModBtn").addEventListener("click", () => pickModUpload());
     $("#modUploadInput").addEventListener("change", uploadMod);
     $("#applyModsRestartBtn").addEventListener("click", applyModsRestart);
+    $("#modJobProgressBtn").addEventListener("click", showModJobProgress);
     $("#emptyModTrashBtn").addEventListener("click", emptyModTrash);
+    $("#modSearch").addEventListener("input", () => {
+        renderModList();
+        renderModStatus();
+    });
+    $("#modFilter").addEventListener("change", () => {
+        renderModList();
+        renderModStatus();
+    });
     $("#saveConfigBtn").addEventListener("click", () => saveConfig(false));
     $("#saveRestartBtn").addEventListener("click", () => saveConfig(true));
     $("#checkUpdateBtn").addEventListener("click", checkUpdateNow);

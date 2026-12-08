@@ -8,7 +8,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](requirements.txt)
 [![Release](https://img.shields.io/badge/release-v2.0.1-blue.svg)](docs/releases/v2.0.1.md)
 
-A modern web panel for managing a Palworld Dedicated Server. It focuses on **automation, low-maintenance operations, and a liquid glass interface**. Features include one-command Docker Compose deployment, an installation wizard, save management, visual configuration, RCON, logs, host monitoring, manual updates, audit history, and experimental mod management. It is designed for personal servers, friends-only servers, and private-network administration.
+A modern web panel for managing a Palworld Dedicated Server. It focuses on **automation, low-maintenance operations, and a liquid glass interface**. Features include one-command Docker Compose deployment, an installation wizard, save management, visual configuration, RCON, logs, host monitoring, manual updates, audit history, and PAK mod management. It is designed for personal servers, friends-only servers, and private-network administration.
 
 > The panel does not include authentication by default. Run it only on a private network or behind Tailscale, ZeroTier, or a trusted authenticated reverse proxy.
 
@@ -18,7 +18,7 @@ A modern web panel for managing a Palworld Dedicated Server. It focuses on **aut
 - **Guided installation**: The built-in wizard checks the environment and installs or repairs Palworld, SteamCMD, systemd services, and permissions.
 - **Reliable updates**: Check for updates and start background updates from the panel, with stale manifest recovery, interrupted-download resumption, and visible status and logs.
 - **Save management**: Create backups, import ZIP archives, create worlds, switch save slots, and delete saves.
-- **Experimental mod support**: Since 2.0, upload `.pak`, `.sig`, and `.zip` files; enable or disable mods; move them to trash; empty trash; and apply changes with a restart. Empty files, scripts, and high-risk archive contents are rejected.
+- **Mod management** covers standalone PAK and multi-PAK ZIP import, staged changes, background deployment, and trash recovery.
 - **Visual configuration**: Edit `PalWorldSettings.ini` through a form, review changes before saving, and follow the save-and-restart progress.
 - **Liquid glass interface** with refracting controls, a sliding tab highlight, collapsible settings, slide confirmation, and stacked notifications. The desktop and mobile layouts support light, dark, and system themes. [Component demos](https://liquidglass.onemorethink.dev/docs)
 - **Complete operations view**: Server status, online players, logs, configuration, RCON, saves, updates, audit history, and host monitoring are available on one page.
@@ -43,7 +43,7 @@ A modern web panel for managing a Palworld Dedicated Server. It focuses on **aut
 - **Environment checks**: The installation wizard checks apt, systemd, Python, curl, tar, SteamCMD, Palworld, environment variables, and service state.
 - **Configuration workflow**: Before saving, the panel shows changed fields. Save-and-restart displays each step from writing the configuration through service recovery.
 - **Save switching**: The panel stops the server, backs up the active save, replaces it, fixes permissions, and starts the server again.
-- **Mod workflow**: Uploads are classified as PAK files or official `Info.json` packages. The panel can back up and restart after enabling or disabling a mod. Compatibility still depends on the game version, host platform, and mod implementation.
+- **Applying PAK changes** backs up the active world and restores the prior service state. If deployment fails, the panel attempts to restore the previous files.
 - **Update workflow**: The panel compares Steam depot manifests and runs updates in the background. SteamCMD uses TCP mode, backs up and refreshes rejected manifests, and resumes interrupted updates after a container restart.
 - **Audit trail**: Start, stop, restart, configuration, RCON, and save actions are recorded.
 
@@ -54,7 +54,7 @@ A modern web panel for managing a Palworld Dedicated Server. It focuses on **aut
 | Server control | Start, stop, restart, runtime state, online players |
 | Configuration | Visual `PalWorldSettings.ini` editing, change confirmation, save and restart |
 | Saves | Backup, ZIP import, new world creation, slot switching, deletion |
-| Mods | Experimental `.pak/.sig/.zip` upload, enable, disable, trash, cleanup, apply and restart; unsafe content rejection |
+| Mods | PAK and ZIP import, enable and disable, file replacement, background deployment and recovery, trash, and official `Info.json` package archiving |
 | Logs and RCON | Live logs, RCON console, structured command results |
 | Host monitoring | CPU, memory, disk, load, uptime, compact trend charts |
 | Updates | Manual update checks and background update execution |
@@ -164,8 +164,8 @@ data/panel     # Panel logs, audit data, save slots, and status files
 Mod data is also stored in persistent directories:
 
 ```text
-data/palworld/Pal/Content/Paks/~mods  # Enabled PAK/SIG files
-data/panel/mod-library                # Disabled files, import metadata, and trash
+data/palworld/Pal/Content/Paks/~mods  # Deployed PAK/SIG files
+data/panel/mod-library                # Mod library, deployment job, and trash records
 ```
 
 Native mode uses these paths by default:
@@ -232,7 +232,7 @@ If you intend to expose the panel to the public internet, add authentication and
 
 - The systemd deployment has been validated on a real server.
 - Docker Compose is the recommended deployment method; the current release is v2.0.1. On first deployment or after an upgrade, monitor the `palworld` container logs until the server download and startup complete.
-- Mod management is experimental in 2.0. Upload, enable, disable, delete, trash cleanup, and official `Info.json` ZIP import flows have been tested, but individual mod compatibility on Linux or Docker must be verified against the mod author's instructions.
+- The Linux server can deploy compatible PAK mods. Official Workshop packages can be archived. Check the mod author's supported game versions and client requirements before deploying. [Mod management guide](docs/MODS.md)
 - The panel does not include authentication and is intended for personal use, private networks, Tailscale, ZeroTier, or trusted reverse proxies.
 - Issues covering Docker deployment, systemd installation, save management, configuration, and UI behavior are welcome.
 

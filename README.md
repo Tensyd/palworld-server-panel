@@ -8,7 +8,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](requirements.txt)
 [![Release](https://img.shields.io/badge/release-v2.0.1-blue.svg)](docs/releases/v2.0.1.md)
 
-一个面向 Palworld Dedicated Server 的现代 Web 管理面板。主打 **自动化、省心运维、液态玻璃界面**。支持 Docker Compose 一键部署、服务器安装向导、存档管理、配置编辑、RCON、日志、机器状态、手动更新、操作审计和实验性 MOD 管理，适合个人服务器、朋友服和内网运维。
+一个面向 Palworld Dedicated Server 的现代 Web 管理面板。主打 **自动化、省心运维、液态玻璃界面**。支持 Docker Compose 一键部署、服务器安装向导、存档管理、配置编辑、RCON、日志、机器状态、手动更新、操作审计和 PAK MOD 管理，适合个人服务器、朋友服和内网运维。
 
 > 当前项目默认不带登录系统，请放在内网、Tailscale、ZeroTier 或可信反代后使用。
 
@@ -18,7 +18,7 @@
 - **安装省心**：内置安装向导，可检查环境、安装/修复 Palworld、SteamCMD、systemd 服务和权限。
 - **更新省心**：支持手动检测版本、后台触发更新、损坏 manifest 自动修复和中断续传，更新日志和状态直接在面板里看。
 - **存档省心**：支持备份、上传 zip 导入、创建新世界、切换存档、删除存档。
-- **MOD 实验增强**：2.0 起支持上传 `.pak/.sig/.zip`、启用/禁用、移入废纸篓、清理废纸篓和应用重启；会拒绝空文件、脚本和高风险压缩包内容。
+- **MOD 管理**支持上传独立 PAK 或多 PAK ZIP，登记启用、禁用或替换文件，确认后后台部署。废纸篓支持恢复。
 - **配置省心**：可视化编辑 `PalWorldSettings.ini`，保存前显示差异确认，保存并重启有步骤反馈。
 - **液态玻璃界面**支持浅色、深色和跟随系统，采用背景折射、滑动高亮、折叠配置表单、拖动确认和堆叠通知，适配桌面与手机。[参考组件演示](https://liquidglass.onemorethink.dev/docs)
 - **功能够完整**：状态、在线玩家、日志、配置、RCON、存档、更新、审计、机器监控都在一个页面里。
@@ -43,7 +43,7 @@
 - **环境检查自动化**：安装向导会检查 apt、systemd、Python、curl、tar、SteamCMD、Palworld、环境变量和服务状态。
 - **配置操作自动化**：保存配置前显示字段差异，保存并重启会展示“保存配置 -> 重启服务 -> 等待恢复 -> 刷新状态”。
 - **存档操作自动化**：切换存档会自动停止服务、备份当前存档、替换存档、修复权限、启动服务。
-- **MOD 操作半自动化**：上传后自动识别 PAK 或官方 `Info.json` 包，启用/禁用后可一键备份并重启；MOD 兼容性仍取决于游戏版本、服务端系统和 MOD 作者实现。
+- **MOD 部署自动化**在应用 PAK 变更时备份当前世界，按原状态恢复游戏服务。部署失败时尝试恢复上次部署的文件。
 - **更新流程自动化**：手动检测 manifest，确认后后台执行更新流程；SteamCMD 使用 TCP 模式，遇到损坏 manifest 会保留备份并重新获取，容器异常重启后可自动续传。
 - **运维审计自动化**：启动、停止、重启、配置保存、RCON、存档操作都会进入操作记录。
 
@@ -54,7 +54,7 @@
 | 服务器控制 | 启动、停止、重启、运行状态、在线玩家 |
 | 配置管理 | 可视化修改 `PalWorldSettings.ini`、差异确认、保存并重启 |
 | 存档管理 | 备份、上传 zip 导入、创建新档、切换、删除 |
-| MOD 管理 | 实验性：上传 `.pak/.sig/.zip`、启用、禁用、移入废纸篓、清理废纸篓、应用并重启；拒绝空文件、脚本和危险 zip 内容 |
+| MOD 管理 | 导入 PAK 或 ZIP，启用、禁用和替换文件，后台部署与恢复，废纸篓，官方 `Info.json` 包归档 |
 | 日志与 RCON | 实时日志、RCON 控制台、命令结果分层展示 |
 | 机器状态 | CPU、内存、磁盘、负载、运行时间、迷你趋势图 |
 | 更新管理 | 手动检测更新、手动触发后台更新 |
@@ -164,8 +164,8 @@ data/panel     # 面板日志、审计、存档槽、状态文件
 MOD 相关数据也会保存在持久化目录里：
 
 ```text
-data/palworld/Pal/Content/Paks/~mods  # 已启用 PAK/SIG
-data/panel/mod-library                # 禁用、导入记录、元数据、废纸篓
+data/palworld/Pal/Content/Paks/~mods  # 已部署 PAK/SIG
+data/panel/mod-library                # MOD 库、部署任务和废纸篓记录
 ```
 
 原生模式默认使用：
@@ -232,7 +232,7 @@ journalctl -u palworld.service -f
 
 - systemd 模式已在真实服务器验证。
 - Docker Compose 是推荐部署方式，当前版本为 v2.0.1，建议首次部署或升级后先观察 `palworld` 容器日志，确认服务端下载和启动完成。
-- MOD 管理是 2.0 实验性功能，已覆盖 `.pak` 上传、启用、禁用、删除、清理废纸篓和官方 `Info.json` zip 导入流程；不同 MOD 是否能在 Linux/Docker 服务端正常工作，需要按 MOD 作者说明自行验证。
+- Linux 服务端可部署兼容的 PAK，官方 Workshop 包可归档。使用前请核对 MOD 的适配版本与客户端要求。[MOD 管理指南](docs/MODS.md)
 - 面板默认不包含登录系统，适合自用、内网、Tailscale、ZeroTier 或可信反代环境。
 - 欢迎通过 Issue 反馈 Docker 部署、systemd 安装、存档管理、配置编辑或 UI 体验问题。
 

@@ -271,34 +271,58 @@
                         </div>
                         <div class="button-row">
                             <button class="secondary" type="button" id="refreshModsBtn">刷新</button>
-                            <button class="primary" type="button" id="uploadModBtn" data-glass-action>上传 MOD</button>
-                            <button class="primary warning" type="button" id="applyModsRestartBtn" data-glass-action>应用并重启</button>
-                            <button class="secondary danger-soft" type="button" id="emptyModTrashBtn" data-glass-action>清理废纸篓</button>
-                            <input class="visually-hidden" type="file" id="modUploadInput" accept=".pak,.sig,.zip,application/zip,application/x-zip-compressed">
+                            <button class="primary" type="button" id="uploadModBtn" data-glass-action disabled>上传 MOD</button>
+                            <button class="primary warning" type="button" id="applyModsRestartBtn" data-glass-action disabled>应用并重启</button>
+                            <input class="visually-hidden" type="file" id="modUploadInput" accept=".pak,.zip,application/zip,application/x-zip-compressed" tabindex="-1" aria-label="选择 MOD 文件">
                         </div>
                     </div>
-                    <div id="modMsg" class="message panel-message" role="status" aria-live="polite"></div>
+                    <div id="modMsg" class="message panel-message" role="status"></div>
                     <div class="mod-status-grid">
                         <article class="mod-status-card">
-                            <span>后端模式</span>
+                            <span>游戏服务</span>
                             <strong id="modBackend">-</strong>
-                            <small id="modMode">-</small>
+                            <small id="modMode">正在读取游戏状态</small>
                         </article>
                         <article class="mod-status-card">
-                            <span>MOD 数量</span>
-                            <strong id="modCount">-</strong>
-                            <small id="modEnabledCount">-</small>
+                            <span>库内 MOD</span>
+                            <strong id="modCount">0</strong>
+                            <small id="modEnabledCount">计划启用 0 个</small>
                         </article>
-                        <article class="mod-status-card is-wide">
-                            <span>PAK 启用目录</span>
-                            <strong id="modPakDir">-</strong>
-                            <small>Pal/Content/Paks/~mods</small>
+                        <article class="mod-status-card">
+                            <span>待应用变更</span>
+                            <strong id="modPendingCount">0</strong>
+                            <small id="modPendingHint">正在读取变更</small>
                         </article>
                     </div>
+                    <div id="modJob" class="mod-job" hidden>
+                        <p id="modJobMessage" role="status"></p>
+                        <button class="secondary" type="button" id="modJobProgressBtn" hidden>查看进度</button>
+                    </div>
                     <div id="modWarning" class="mod-warning"></div>
+                    <search class="mod-library-tools" aria-label="筛选 MOD">
+                        <input id="modSearch" type="search" aria-label="搜索 MOD" placeholder="搜索名称、版本或备注">
+                        <select id="modFilter" aria-label="筛选 MOD 状态">
+                            <option value="all">全部状态</option>
+                            <option value="pending">待应用</option>
+                            <option value="deployed">已部署</option>
+                            <option value="disabled">未部署</option>
+                        </select>
+                    </search>
                     <div id="modList" class="mod-list"></div>
+                    <details class="mod-trash">
+                        <summary>废纸篓 <span class="soft-pill" id="modTrashCount">0</span></summary>
+                        <div id="modTrashList" class="mod-trash-list"></div>
+                        <div class="mod-trash-actions">
+                            <button class="secondary danger-soft" type="button" id="emptyModTrashBtn" data-glass-action disabled>清空废纸篓</button>
+                        </div>
+                    </details>
+                    <details class="mod-paths">
+                        <summary>游戏 PAK 部署路径</summary>
+                        <p id="modPakDir">-</p>
+                    </details>
                 </div>
             </section>
+
 
             <section id="tab-rcon" class="tab-panel">
                 <div class="panel">

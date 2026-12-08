@@ -592,7 +592,7 @@
 }
 
 .mod-status-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .mod-status-card,
@@ -644,6 +644,106 @@
 
 .mod-warning:empty {
     display: none;
+}
+
+.mod-job,
+.mod-library-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .6rem;
+    margin-block: .875rem;
+}
+
+.mod-job[hidden],
+.mod-job button[hidden] {
+    display: none;
+}
+
+.mod-job {
+    padding: .65rem .75rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: .75rem;
+}
+
+.mod-job p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.mod-library-tools input,
+.mod-library-tools select {
+    min-inline-size: 0;
+}
+
+.mod-files,
+.mod-paths p {
+    overflow-wrap: anywhere;
+}
+
+.mod-card .soft-pill.is-warning {
+    color: var(--amber);
+    background: var(--amber-soft);
+}
+
+.mod-actions {
+    max-inline-size: 100%;
+}
+
+.mod-trash,
+.mod-paths {
+    margin-block-start: .875rem;
+    padding: .65rem .9rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: .9rem;
+    box-shadow: var(--rim);
+}
+
+:is(.mod-trash, .mod-paths) > summary {
+    cursor: pointer;
+    min-block-size: 2.75rem;
+    padding-block: .5rem;
+}
+
+.mod-trash summary .soft-pill {
+    margin-inline-start: .35rem;
+}
+
+.mod-trash-list {
+    display: grid;
+    gap: .5rem;
+    margin-block: .55rem;
+}
+
+.mod-trash-item {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: .45rem 1rem;
+    padding: .65rem .75rem;
+    background: var(--surface-strong);
+    border: 1px solid var(--line);
+    border-radius: .75rem;
+    overflow-wrap: anywhere;
+}
+
+.mod-trash-item p {
+    margin: .15rem 0 0;
+    font-size: .8125rem;
+}
+
+.mod-trash-actions {
+    display: flex;
+    justify-content: end;
+}
+
+.mod-paths p {
+    margin: 0 0 .35rem;
+    color: var(--muted);
+    font: .8125rem/1.5 var(--font-mono);
 }
 
 /* Updates, installation, and progress */
@@ -1046,7 +1146,7 @@ body[data-theme="dark"] .modal-backdrop {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .mod-status-card.is-wide {
+    .mod-status-card:last-child {
         grid-column: 1 / -1;
     }
 
@@ -1098,6 +1198,11 @@ body[data-theme="dark"] .modal-backdrop {
 
     .table-wrap table {
         font-size: .8rem;
+    }
+
+    .mod-job,
+    .mod-library-tools {
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .save-slot-head,

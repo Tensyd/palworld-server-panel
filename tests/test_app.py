@@ -5,6 +5,7 @@ import importlib.util
 import io
 from pathlib import Path
 import re
+import struct
 from types import SimpleNamespace
 import tempfile
 import unittest
@@ -18,6 +19,10 @@ class FileStorage:
 
     def save(self, destination):
         Path(destination).write_bytes(self.stream.read())
+
+
+def small_pak(payload=b"test data"):
+    return payload + struct.pack("<IIQQ20s", 0x5A6F12E1, 3, 0, len(payload), bytes(20))
 
 
 @unittest.skipUnless(importlib.util.find_spec("flask"), "Flask is not installed")
@@ -138,35 +143,53 @@ class ConfigAndStatusTests(unittest.TestCase):
                 patch.object(app, "PALWORLD_DIR", game),
                 patch.object(app, "MOD_LIBRARY_ROOT", root / "library"),
                 patch.object(app, "MOD_PAK_DIR", paks / "~mods"),
-                patch.object(app, "PAL_MOD_SETTINGS", paks / "Mods" / "PalModSettings.ini"),
                 patch.object(app, "OFFICIAL_MOD_WORKSHOP_DIR", paks / "Mods" / "Workshop"),
-                patch.object(app, "using_docker_backend", return_value=True),
+                patch.object(app, "get_server_status", return_value={"running": False}),
+                patch.object(app, "acquire_save_operation_lock"),
+                patch.object(app, "release_save_operation_lock"),
             ):
                 self.assertEqual(app.get_mod_status()["mods_count"], 0)
-                with self.assertRaises(ValueError):
-                    app.ensure_mod_game_dir(app.MOD_PAK_DIR)
+                with self.assertRaisesRegex(ValueError, "等待 Palworld 安装"):
+                    app.start_mod_deployment()
                 self.assertFalse(game.exists())
 
     def test_successful_mod_upload_cleans_staging(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            imports = root / "imports"
-            imports.mkdir(parents=True)
-            upload = FileStorage(stream=io.BytesIO(b"pak"), filename="test.pak")
-            with patch.object(app, "MOD_LIBRARY_ROOT", root), patch.object(app, "ensure_mod_dirs"), patch.object(
-                app, "install_pak_files", return_value={"id": "test"}
-            ):
-                result = app.upload_mod(upload)
+            library = app.ModLibrary(root / "library", root / "game", root / "game/mods", root / "game/old", 1024)
+            upload = FileStorage(stream=io.BytesIO(small_pak()), filename="test.pak")
+            result = library.upload(upload, "", "", "")
             self.assertEqual(result["id"], "test")
-            self.assertEqual(list(imports.iterdir()), [])
+            self.assertFalse(result["enabled"])
+            self.assertFalse(result["needs_restart"])
+            self.assertFalse(library.game_root.exists())
+            self.assertEqual(list((library.root / "imports").iterdir()), [])
 
     def test_restart_for_mods_leaves_stopped_server_stopped(self):
-        with patch.object(app, "get_server_status", return_value={"running": False, "container_running": False}), patch.object(
-            app, "backup_current_save", return_value={"id": "backup"}
-        ), patch.object(app, "service_action") as service_action:
-            result = app.restart_for_mods()
-        service_action.assert_not_called()
-        self.assertFalse(result["running"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            game = root / "game"
+            game.mkdir()
+            library = app.ModLibrary(root / "library", game, game / "mods", game / "old", 1024)
+            library.upload(FileStorage(io.BytesIO(small_pak()), "test.pak"), "", "", "")
+            library.enable("test", True)
+            job = {"id": "application", "was_running": False, "steps": [], "running": True}
+            with (
+                patch.object(app, "mod_library", return_value=library),
+                patch.object(app, "MOD_LIBRARY_ROOT", library.root),
+                patch.object(app, "ACTIVE_SAVEGAMES_DIR", game / "saves"),
+                patch.object(app, "get_server_status", return_value={"running": False}),
+                patch.object(app, "mod_game_is_stopped", return_value=True),
+                patch.object(app, "_service_action_unlocked") as service_action,
+                patch.object(app, "release_save_operation_lock"),
+                patch.object(app, "audit_event"),
+            ):
+                app.run_mod_deployment(job, None)
+            service_action.assert_not_called()
+            self.assertFalse(job["server_running"])
+            self.assertTrue(job["success"])
+            self.assertTrue((library.pak_dir / "test.pak").exists())
+            self.assertEqual(library.pending(library.catalog()), set())
 
     def test_switch_save_slot_leaves_stopped_server_stopped(self):
         world_id = "A" * 32
@@ -450,27 +473,54 @@ class LogTailTests(unittest.TestCase):
 
 class ModToggleTests(unittest.TestCase):
     def test_disabling_a_mod_leaves_similarly_named_mods_alone(self):
-        # The fallback used to glob "<mod_id>*", so turning off "coolmod" also
-        # moved "coolmod_extra.pak" out of the game directory.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            pak_dir = root / "mods"
-            disabled_dir = root / "disabled"
-            pak_dir.mkdir()
-            disabled_dir.mkdir()
-            (pak_dir / "CoolMod.pak").write_text("a", encoding="utf-8")
-            (pak_dir / "coolmod_extra.pak").write_text("b", encoding="utf-8")
-
-            with patch.object(app, "MOD_PAK_DIR", pak_dir), patch.object(
-                app, "MOD_LIBRARY_ROOT", root
-            ), patch.object(app, "ensure_mod_dirs"), patch.object(app, "write_mod_meta"), patch.object(
-                app, "read_mod_meta", return_value={"id": "coolmod", "name": "CoolMod"}
-            ):
-                meta = app.set_mod_enabled("coolmod", False)
-
-            self.assertEqual([item["name"] for item in meta["files"]], ["CoolMod.pak"])
-            self.assertEqual(sorted(path.name for path in disabled_dir.iterdir()), ["CoolMod.pak"])
+            game = root / "game"
+            pak_dir = game / "mods"
+            pak_dir.mkdir(parents=True)
+            (pak_dir / "CoolMod.pak").write_bytes(b"one")
+            (pak_dir / "coolmod_extra.pak").write_bytes(b"another")
+            library = app.ModLibrary(root / "library", game, pak_dir, game / "old", 1024)
+            meta = library.enable("coolmod", False)
+            self.assertTrue(meta["needs_restart"])
+            self.assertTrue((pak_dir / "CoolMod.pak").exists())
+            catalog = library.catalog()
+            library.prepare(catalog, "transaction", False)
+            library.swap()
+            library.commit_deployment(catalog, "transaction")
+            library.clear_transaction()
             self.assertEqual(sorted(path.name for path in pak_dir.iterdir()), ["coolmod_extra.pak"])
+            self.assertEqual(library.pending(library.catalog()), set())
+
+    def test_failed_readiness_restores_the_prior_pak_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            game = root / "game"
+            pak_dir = game / "mods"
+            pak_dir.mkdir(parents=True)
+            original = small_pak(b"original pak")
+            (pak_dir / "test.pak").write_bytes(original)
+            library = app.ModLibrary(root / "library", game, pak_dir, game / "old", 1024)
+            library.upload(FileStorage(io.BytesIO(small_pak(b"replacement")), "test.pak"), "", "", "test")
+            job = {"id": "failed", "was_running": True, "steps": [], "running": True}
+            with (
+                patch.object(app, "mod_library", return_value=library),
+                patch.object(app, "MOD_LIBRARY_ROOT", library.root),
+                patch.object(app, "get_server_status", return_value={"running": True}),
+                patch.object(app, "ACTIVE_SAVEGAMES_DIR", game / "saves"),
+                patch.object(app, "rcon_command", return_value="Complete Save"),
+                patch.object(app, "stop_for_mod_deployment") as stop,
+                patch.object(app, "start_after_mod_deployment", side_effect=[RuntimeError("readiness failed"), None]),
+                patch.object(app, "release_save_operation_lock"),
+                patch.object(app, "audit_event"),
+            ):
+                app.run_mod_deployment(job, None)
+            self.assertFalse(job["success"])
+            self.assertTrue(job["rolled_back"])
+            self.assertEqual(stop.call_count, 2)
+            self.assertEqual((pak_dir / "test.pak").read_bytes(), original)
+            self.assertEqual(library.pending(library.catalog()), {"test"})
+
 
 class TreeStatsTests(unittest.TestCase):
     def test_one_walk_returns_size_and_newest_mtime(self):
