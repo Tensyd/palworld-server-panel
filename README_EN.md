@@ -8,7 +8,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](requirements.txt)
 [![Release](https://img.shields.io/badge/release-v2.0.1-blue.svg)](docs/releases/v2.0.1.md)
 
-A modern web panel for managing a Palworld Dedicated Server. It focuses on **automation, low-maintenance operations, and a light glassmorphism UI**. Features include one-command Docker Compose deployment, an installation wizard, save management, visual configuration, RCON, logs, host monitoring, manual updates, audit history, and experimental mod management. It is designed for personal servers, friends-only servers, and private-network administration.
+A modern web panel for managing a Palworld Dedicated Server. It focuses on **automation, low-maintenance operations, and a liquid glass interface**. Features include one-command Docker Compose deployment, an installation wizard, save management, visual configuration, RCON, logs, host monitoring, manual updates, audit history, and experimental mod management. It is designed for personal servers, friends-only servers, and private-network administration.
 
 > The panel does not include authentication by default. Run it only on a private network or behind Tailscale, ZeroTier, or a trusted authenticated reverse proxy.
 
@@ -20,7 +20,7 @@ A modern web panel for managing a Palworld Dedicated Server. It focuses on **aut
 - **Save management**: Create backups, import ZIP archives, create worlds, switch save slots, and delete saves.
 - **Experimental mod support**: Since 2.0, upload `.pak`, `.sig`, and `.zip` files; enable or disable mods; move them to trash; empty trash; and apply changes with a restart. Empty files, scripts, and high-risk archive contents are rejected.
 - **Visual configuration**: Edit `PalWorldSettings.ini` through a form, review changes before saving, and follow the save-and-restart progress.
-- **Modern interface**: A light glassmorphism design with subtle particles, pointer lighting, and card motion instead of a traditional terminal-style panel.
+- **Liquid glass interface** with translucent cards, a sliding tab highlight, and adjustable motion. The layout adapts to desktop and mobile and supports light, dark, and system themes.
 - **Complete operations view**: Server status, online players, logs, configuration, RCON, saves, updates, audit history, and host monitoring are available on one page.
 - **Auditable operations**: Administrative actions are written to an audit log.
 - **Easy to maintain**: No npm, Vite, or Tailwind build is required. The application uses Flask with native CSS and JavaScript.

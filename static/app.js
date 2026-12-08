@@ -1,6 +1,11 @@
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 
+const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+const systemReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const savedTheme = localStorage.getItem("palworld-panel-theme");
+const savedMotion = localStorage.getItem("palworld-panel-motion");
+
 const state = {
     currentTab: "dashboard",
     logAutoRefresh: true,
@@ -9,8 +14,9 @@ const state = {
     configDirty: false,
     configConfirmResolve: null,
     dialogResolve: null,
+    modalInvokers: new WeakMap(),
     lastMetricValues: {},
-    tabTransitionTimer: null,
+    tabLensTimer: null,
     saveStatus: null,
     saveSlots: [],
     saveLoading: false,
@@ -29,8 +35,8 @@ const state = {
     mods: [],
     modLoading: false,
     modBusy: false,
-    theme: localStorage.getItem("palworld-panel-theme") || "system",
-    motion: localStorage.getItem("palworld-panel-motion") || "luxe",
+    theme: ["light", "dark"].includes(savedTheme) ? savedTheme : "system",
+    motion: ["light", "off"].includes(savedMotion) ? savedMotion : "luxe",
     rawLogLines: [],
     logLevel: "all",
     logSearch: "",
@@ -46,54 +52,6 @@ const state = {
     modUploadMaxBytes: 1024 * 1024 * 1024,
     requestGenerations: { status: 0, system: 0, log: 0 },
 };
-
-const particles = {
-    canvas: null,
-    ctx: null,
-    items: [],
-    meteors: [],
-    raf: null,
-    width: 0,
-    height: 0,
-    dpr: 1,
-    visible: true,
-    lastMeteorAt: 0,
-    pointer: { x: -9999, y: -9999, active: false },
-    colors: [
-        [47, 111, 237],
-        [124, 92, 255],
-        [21, 127, 92],
-        [83, 143, 255],
-        [176, 146, 255],
-    ],
-};
-
-const glowSelector = [
-    ".topbar",
-    ".tabs",
-    ".panel",
-    ".hero-panel",
-    ".system-card",
-    ".trend-card",
-    ".config-group",
-    ".save-current-card",
-    ".save-slot-card",
-    ".mod-card",
-    ".mod-status-card",
-    ".audit-item",
-    ".update-card",
-    ".update-step",
-    ".install-card",
-    ".install-check",
-    ".modal-card",
-    ".toast",
-    ".log-box",
-    ".console-output",
-    ".primary",
-    ".secondary",
-    ".icon-button",
-    ".tab-button",
-].join(",");
 
 const configGroups = [
     {
@@ -392,9 +350,71 @@ function showToast(message, type = "info") {
     stack.appendChild(toast);
 
     setTimeout(() => {
+        if (effectiveMotion() === "off") {
+            toast.remove();
+            return;
+        }
         toast.classList.add("is-leaving");
-        setTimeout(() => toast.remove(), 180);
+        setTimeout(() => toast.remove(), 240);
     }, 3200);
+}
+
+function showModal(modal, initialFocus, invoker = document.activeElement) {
+    if (!modal.classList.contains("is-open")) state.modalInvokers.set(modal, invoker);
+    modal.setAttribute("aria-hidden", "false");
+    modal.classList.add("is-open");
+    const surface = modal.querySelector(".modal-card");
+    surface.tabIndex = -1;
+    (initialFocus ?? surface).focus({ preventScroll: true });
+    $(".app-shell").inert = true;
+}
+
+function hideModal(modal) {
+    const invoker = state.modalInvokers.get(modal);
+    state.modalInvokers.delete(modal);
+    modal.classList.remove("is-open");
+    if (modal.contains(document.activeElement)) document.activeElement.blur();
+    modal.setAttribute("aria-hidden", "true");
+    if ($(".modal-backdrop.is-open")) return;
+    $(".app-shell").inert = false;
+
+    // A confirmation can immediately start a progress dialog or re-enable its
+    // opener in the awaiting handler. Restore focus after that handler runs.
+    queueMicrotask(() => {
+        if ($(".modal-backdrop.is-open")) return;
+        const target = invoker instanceof HTMLElement && invoker.isConnected
+            && !invoker.matches("body, :disabled") ? invoker : $(".tab-button.is-active");
+        target?.focus({ preventScroll: true });
+    });
+}
+
+function handleModalKeydown(event) {
+    const modal = $$(".modal-backdrop.is-open").at(-1);
+    if (!modal) return;
+    if (event.key === "Escape") {
+        event.preventDefault();
+        if (modal.id === "configConfirmModal") {
+            closeConfigDiffConfirm(false);
+        } else if (!modal.classList.contains("is-progress") || $("#dialogSubmit").style.display !== "none") {
+            closeDialog(null);
+        }
+        return;
+    }
+    if (event.key !== "Tab") return;
+    const controls = Array.from(modal.querySelectorAll("button, input, select, textarea, a[href]"))
+        .filter((control) => !control.matches(":disabled") && control.tabIndex >= 0 && control.getClientRects().length);
+    if (!controls.length) {
+        event.preventDefault();
+        return;
+    }
+    const active = document.activeElement;
+    const first = controls[0];
+    const last = controls.at(-1);
+    const boundary = event.shiftKey ? first : last;
+    if (active === boundary || !controls.includes(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+    }
 }
 
 function closeDialog(result = null) {
@@ -405,13 +425,13 @@ function closeDialog(result = null) {
     // and those write into #dialogBody -- which by then may be a completely
     // different dialog.
     if (modal.classList.contains("is-progress")) state.progressToken += 1;
-    modal.classList.remove("is-open", "is-danger", "is-progress");
-    modal.setAttribute("aria-hidden", "true");
-    $("#dialogBody").replaceChildren();
+    modal.classList.remove("is-danger", "is-progress");
     if (state.dialogResolve) {
         state.dialogResolve(result);
         state.dialogResolve = null;
     }
+    hideModal(modal);
+    $("#dialogBody").replaceChildren();
 }
 
 function createDialogField(field) {
@@ -491,7 +511,6 @@ function openDialog(options = {}) {
         });
         form.append(...options.fields.map(createDialogField));
         body.appendChild(form);
-        setTimeout(() => form.querySelector("input, textarea")?.focus(), 50);
     } else if (options.details) {
         const details = document.createElement("div");
         details.className = "dialog-details";
@@ -499,8 +518,8 @@ function openDialog(options = {}) {
         body.appendChild(details);
     }
 
-    modal.classList.add("is-open");
-    modal.setAttribute("aria-hidden", "false");
+    const firstField = body.querySelector("input, textarea");
+    showModal(modal, firstField ?? (options.progress || options.hideCancel ? null : cancel));
 
     return new Promise((resolve) => {
         state.dialogResolve = resolve;
@@ -605,10 +624,15 @@ function finishProgressDialog(message, type = "success") {
         body.appendChild(copy);
     }
     const submit = $("#dialogSubmit");
+    const cancel = $("#dialogCancel");
+    const shouldFocus = document.activeElement === cancel || document.activeElement === $("#interactionModal .modal-card");
+    cancel.style.display = "none";
+    $("#dialogClose").onclick = () => closeDialog(true);
     submit.textContent = "完成";
     submit.style.display = "";
     submit.className = `primary ${type === "error" ? "danger" : ""}`.trim();
     submit.onclick = () => closeDialog(true);
+    if (shouldFocus) submit.focus({ preventScroll: true });
 }
 
 function formatBytes(bytes) {
@@ -644,7 +668,7 @@ function flashMetric(id, nextValue) {
     if (!element) return;
     const previous = state.lastMetricValues[id];
     state.lastMetricValues[id] = nextValue;
-    if (previous === undefined || previous === nextValue) return;
+    if (previous === undefined || previous === nextValue || effectiveMotion() === "off") return;
     const card = element.closest(".cockpit-card, .system-card, .server-chip");
     if (!card) return;
     card.classList.remove("is-flashing");
@@ -652,32 +676,25 @@ function flashMetric(id, nextValue) {
     card.classList.add("is-flashing");
 }
 
-function prefersReducedMotion() {
-    return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function effectiveMotion() {
+    return systemReducedMotion.matches ? "off" : state.motion;
 }
 
-function resolvedTheme(theme = state.theme) {
-    if (theme !== "system") return theme;
-    const dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    return dark ? "dark" : "light";
+function resolvedTheme() {
+    if (state.theme !== "system") return state.theme;
+    return systemTheme.matches ? "dark" : "light";
 }
 
 function applyPreferences() {
     const theme = resolvedTheme();
+    const motion = effectiveMotion();
+    const themeChanged = document.body.dataset.theme !== theme;
     document.body.dataset.theme = theme;
-    document.body.dataset.motion = state.motion;
+    document.body.dataset.motion = motion;
     $("#themeSelect") && ($("#themeSelect").value = state.theme);
     $("#motionSelect") && ($("#motionSelect").value = state.motion);
-    if (particles.canvas) {
-        resizeParticles();
-        if (state.motion === "off") {
-            if (particles.raf !== null) cancelAnimationFrame(particles.raf);
-            particles.raf = null;
-            particles.ctx.clearRect(0, 0, particles.width, particles.height);
-        } else if (particles.raf === null && !prefersReducedMotion()) {
-            particles.raf = requestAnimationFrame(animateParticles);
-        }
-    }
+    if (motion === "off") $(".tabs")?.classList.remove("is-travelling");
+    if (themeChanged && state.systemHistory.length) renderSystemCharts();
 }
 
 function setTheme(value) {
@@ -690,239 +707,6 @@ function setMotion(value) {
     state.motion = value;
     localStorage.setItem("palworld-panel-motion", value);
     applyPreferences();
-}
-
-function particleCountForViewport(width, height) {
-    if (prefersReducedMotion() || state.motion === "off") return 0;
-    const area = width * height;
-    const isSmall = width < 720;
-    const divisor = state.motion === "light" ? (isSmall ? 26000 : 16000) : (isSmall ? 17000 : 9200);
-    const base = Math.round(area / divisor);
-    const min = state.motion === "light" ? (isSmall ? 20 : 52) : (isSmall ? 38 : 92);
-    const max = state.motion === "light" ? (isSmall ? 48 : 130) : (isSmall ? 88 : 230);
-    return Math.max(min, Math.min(max, base));
-}
-
-function createParticle(width, height, initial = false) {
-    const color = particles.colors[Math.floor(Math.random() * particles.colors.length)];
-    const speed = 0.16 + Math.random() * 0.36;
-    const angle = Math.random() * Math.PI * 2;
-    return {
-        x: Math.random() * width,
-        y: initial ? Math.random() * height : height + Math.random() * 80,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 0.08,
-        radius: 1.2 + Math.random() * 3.6,
-        alpha: 0.42 + Math.random() * 0.64,
-        color,
-        phase: Math.random() * Math.PI * 2,
-    };
-}
-
-function createMeteor(width, height) {
-    const color = particles.colors[Math.floor(Math.random() * particles.colors.length)];
-    const fromLeft = Math.random() > 0.4;
-    return {
-        x: fromLeft ? -80 : Math.random() * width * 0.55,
-        y: Math.random() * height * 0.38,
-        vx: 2.6 + Math.random() * 2.4,
-        vy: 1.0 + Math.random() * 1.6,
-        life: 0,
-        maxLife: 70 + Math.random() * 55,
-        length: 72 + Math.random() * 110,
-        alpha: 0.32 + Math.random() * 0.24,
-        color,
-    };
-}
-
-function resizeParticles() {
-    const canvas = particles.canvas;
-    if (!canvas) return;
-    particles.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    particles.width = window.innerWidth;
-    particles.height = window.innerHeight;
-    canvas.width = Math.round(particles.width * particles.dpr);
-    canvas.height = Math.round(particles.height * particles.dpr);
-    canvas.style.width = `${particles.width}px`;
-    canvas.style.height = `${particles.height}px`;
-    particles.ctx.setTransform(particles.dpr, 0, 0, particles.dpr, 0, 0);
-    particles.items = Array.from(
-        { length: particleCountForViewport(particles.width, particles.height) },
-        () => createParticle(particles.width, particles.height, true)
-    );
-    particles.meteors = [];
-}
-
-function drawParticles(time) {
-    if (!particles.ctx || !particles.visible) return;
-    const { ctx, width, height, pointer } = particles;
-    ctx.clearRect(0, 0, width, height);
-    ctx.lineWidth = 1;
-
-    for (const particle of particles.items) {
-        const pulse = 0.72 + Math.sin(time * 0.0012 + particle.phase) * 0.28;
-        if (pointer.active) {
-            const dx = particle.x - pointer.x;
-            const dy = particle.y - pointer.y;
-            const distance = Math.hypot(dx, dy);
-            if (distance < 190 && distance > 0.1) {
-                const force = (190 - distance) / 190;
-                particle.vx += (dx / distance) * force * 0.014;
-                particle.vy += (dy / distance) * force * 0.014;
-                particle.vx += (pointer.x - particle.x) * force * 0.0007;
-                particle.vy += (pointer.y - particle.y) * force * 0.0007;
-            }
-        }
-
-        particle.x += particle.vx;
-        particle.y += particle.vy;
-        particle.vx *= 0.995;
-        particle.vy *= 0.995;
-
-        if (particle.x < -30) particle.x = width + 30;
-        if (particle.x > width + 30) particle.x = -30;
-        if (particle.y < -40) {
-            particle.x = Math.random() * width;
-            particle.y = height + 30;
-        }
-        if (particle.y > height + 60) particle.y = -20;
-
-        const [r, g, b] = particle.color;
-        const glow = particle.radius * 8.4;
-        const gradient = ctx.createRadialGradient(particle.x, particle.y, 0, particle.x, particle.y, glow);
-        gradient.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${particle.alpha * pulse})`);
-        gradient.addColorStop(0.34, `rgba(${r}, ${g}, ${b}, ${particle.alpha * 0.34 * pulse})`);
-        gradient.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-        ctx.fillStyle = gradient;
-        ctx.beginPath();
-        ctx.arc(particle.x, particle.y, glow, 0, Math.PI * 2);
-        ctx.fill();
-    }
-
-    const linkDistance = width < 720 ? 104 : 154;
-    for (let i = 0; i < particles.items.length; i += 1) {
-        for (let j = i + 1; j < particles.items.length; j += 1) {
-            const a = particles.items[i];
-            const b = particles.items[j];
-            const dx = a.x - b.x;
-            const dy = a.y - b.y;
-            const distance = Math.hypot(dx, dy);
-            if (distance > linkDistance) continue;
-            const opacity = (1 - distance / linkDistance) * 0.32;
-            ctx.strokeStyle = `rgba(47, 111, 237, ${opacity})`;
-            ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(b.x, b.y);
-            ctx.stroke();
-        }
-    }
-
-    if (time - particles.lastMeteorAt > (width < 720 ? 4200 : 2600) && particles.meteors.length < (width < 720 ? 1 : 3)) {
-        particles.meteors.push(createMeteor(width, height));
-        particles.lastMeteorAt = time + Math.random() * 1200;
-    }
-
-    particles.meteors = particles.meteors.filter((meteor) => {
-        meteor.life += 1;
-        meteor.x += meteor.vx;
-        meteor.y += meteor.vy;
-        const progress = meteor.life / meteor.maxLife;
-        const fade = Math.sin(Math.min(1, progress) * Math.PI);
-        const [r, g, b] = meteor.color;
-        const tailX = meteor.x - meteor.length;
-        const tailY = meteor.y - meteor.length * 0.38;
-        const line = ctx.createLinearGradient(tailX, tailY, meteor.x, meteor.y);
-        line.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
-        line.addColorStop(0.62, `rgba(${r}, ${g}, ${b}, ${meteor.alpha * 0.34 * fade})`);
-        line.addColorStop(1, `rgba(255, 255, 255, ${meteor.alpha * fade})`);
-        ctx.strokeStyle = line;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(tailX, tailY);
-        ctx.lineTo(meteor.x, meteor.y);
-        ctx.stroke();
-
-        const head = ctx.createRadialGradient(meteor.x, meteor.y, 0, meteor.x, meteor.y, 18);
-        head.addColorStop(0, `rgba(255, 255, 255, ${0.58 * fade})`);
-        head.addColorStop(0.4, `rgba(${r}, ${g}, ${b}, ${meteor.alpha * fade})`);
-        head.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-        ctx.fillStyle = head;
-        ctx.beginPath();
-        ctx.arc(meteor.x, meteor.y, 18, 0, Math.PI * 2);
-        ctx.fill();
-        return meteor.life < meteor.maxLife && meteor.x < width + meteor.length && meteor.y < height + 120;
-    });
-}
-
-function animateParticles(time = 0) {
-    if (state.motion === "off" || prefersReducedMotion()) {
-        particles.raf = null;
-        return;
-    }
-    drawParticles(time);
-    particles.raf = requestAnimationFrame(animateParticles);
-}
-
-function initParticles() {
-    if (prefersReducedMotion()) return;
-    const canvas = $("#ambientParticles");
-    if (!canvas || !canvas.getContext) return;
-    particles.canvas = canvas;
-    particles.ctx = canvas.getContext("2d", { alpha: true });
-    resizeParticles();
-    window.addEventListener("resize", resizeParticles);
-    window.addEventListener("mousemove", (event) => {
-        particles.pointer = { x: event.clientX, y: event.clientY, active: true };
-    });
-    window.addEventListener("mouseleave", () => {
-        particles.pointer.active = false;
-    });
-    document.addEventListener("visibilitychange", () => {
-        particles.visible = !document.hidden;
-        if (!particles.visible && particles.ctx) {
-            particles.ctx.clearRect(0, 0, particles.width, particles.height);
-        }
-    });
-    if (state.motion !== "off") animateParticles();
-}
-
-function initCursorGlow() {
-    if (prefersReducedMotion()) return;
-    const root = document.documentElement;
-    const glow = $("#cursorGlow");
-    let activeElement = null;
-
-    window.addEventListener("pointermove", (event) => {
-        root.style.setProperty("--cursor-x", `${event.clientX}px`);
-        root.style.setProperty("--cursor-y", `${event.clientY}px`);
-        document.body.classList.add("has-cursor");
-
-        const target = event.target.closest?.(glowSelector);
-        if (activeElement && activeElement !== target) {
-            activeElement.classList.remove("is-pointer-hot");
-        }
-        activeElement = target;
-        if (!target) return;
-
-        const rect = target.getBoundingClientRect();
-        target.style.setProperty("--mx", `${event.clientX - rect.left}px`);
-        target.style.setProperty("--my", `${event.clientY - rect.top}px`);
-        target.classList.add("is-pointer-hot");
-    }, { passive: true });
-
-    window.addEventListener("pointerleave", () => {
-        document.body.classList.remove("has-cursor");
-        if (activeElement) activeElement.classList.remove("is-pointer-hot");
-        activeElement = null;
-    });
-
-    if (glow) {
-        glow.addEventListener("transitionend", () => {
-            if (!document.body.classList.contains("has-cursor")) {
-                glow.style.opacity = "";
-            }
-        });
-    }
 }
 
 function abortActiveRequest() {
@@ -966,15 +750,33 @@ async function api(path, options = {}) {
     }
 }
 
-function updateTabIndicator() {
+function updateTabIndicator({ animate = false, reveal = false } = {}) {
     const tabs = $(".tabs");
-    const active = $(".tab-button.is-active");
-    if (!tabs || !active) return;
-    const tabRect = tabs.getBoundingClientRect();
-    const activeRect = active.getBoundingClientRect();
-    const x = activeRect.left - tabRect.left + tabs.scrollLeft;
-    tabs.style.setProperty("--tab-x", `${Math.round(x)}px`);
-    tabs.style.setProperty("--tab-w", `${Math.round(activeRect.width)}px`);
+    const active = tabs?.querySelector(".tab-button.is-active");
+    if (!active) return;
+    const start = active.offsetLeft;
+    const width = active.offsetWidth;
+    const motion = effectiveMotion();
+
+    if (animate && motion !== "off") {
+        clearTimeout(state.tabLensTimer);
+        tabs.classList.add("is-travelling");
+        state.tabLensTimer = setTimeout(() => tabs.classList.remove("is-travelling"), 450);
+    }
+    tabs.style.setProperty("--tab-x", `${start}px`);
+    tabs.style.setProperty("--tab-w", `${width}px`);
+    tabs.classList.add("has-indicator");
+
+    if (!reveal) return;
+    const inset = Number.parseFloat(getComputedStyle(tabs).paddingInlineStart) || 0;
+    const left = tabs.scrollLeft;
+    const right = left + tabs.clientWidth;
+    const behavior = animate && motion === "luxe" ? "smooth" : "instant";
+    if (start < left + inset) {
+        tabs.scrollTo({ left: start - inset, behavior });
+    } else if (start + width > right - inset) {
+        tabs.scrollTo({ left: start + width + inset - tabs.clientWidth, behavior });
+    }
 }
 
 function setRing(id, percent, label) {
@@ -1001,7 +803,7 @@ function handleTabKeydown(event, index, tabs) {
     else if (event.key === "End") next = tabs.length - 1;
     if (next === null) return;
     event.preventDefault();
-    tabs[next].focus();
+    tabs[next].focus({ preventScroll: true });
     tabs[next].click();
 }
 
@@ -1011,7 +813,10 @@ function enhanceTabs() {
     // buttons by hand.
     const tabs = $$(".tab-button");
     const list = $(".tabs");
-    if (list) list.setAttribute("role", "tablist");
+    if (!list) return;
+    list.setAttribute("role", "tablist");
+    const lensObserver = new ResizeObserver(() => updateTabIndicator());
+    lensObserver.observe(list);
     tabs.forEach((button, index) => {
         const name = button.dataset.tab;
         const panel = $(`#tab-${name}`);
@@ -1024,19 +829,19 @@ function enhanceTabs() {
         if (panel) {
             panel.setAttribute("role", "tabpanel");
             panel.setAttribute("aria-labelledby", button.id);
+            panel.tabIndex = 0;
+            panel.hidden = !active;
         }
+        lensObserver.observe(button);
         button.addEventListener("keydown", (event) => handleTabKeydown(event, index, tabs));
     });
 }
 
 function switchTab(tab) {
-    if (state.currentTab === tab) return;
-    if (state.tabTransitionTimer) {
-        clearTimeout(state.tabTransitionTimer);
-        state.tabTransitionTimer = null;
+    if (state.currentTab === tab) {
+        updateTabIndicator({ reveal: true });
+        return;
     }
-
-    const previousPanel = $(`#tab-${state.currentTab}`);
     const nextPanel = $(`#tab-${tab}`);
     if (!nextPanel) return;
 
@@ -1049,24 +854,14 @@ function switchTab(tab) {
         // pattern: Tab moves into the strip, arrows move inside it.
         button.tabIndex = active ? 0 : -1;
     });
-    updateTabIndicator();
+    updateTabIndicator({ animate: true, reveal: true });
 
     $$(".tab-panel").forEach((panel) => {
-        panel.classList.remove("is-entering", "is-leaving");
-        if (panel !== previousPanel && panel !== nextPanel) panel.classList.remove("is-active");
+        const active = panel === nextPanel;
+        panel.hidden = !active;
+        panel.classList.toggle("is-active", active);
+        panel.classList.toggle("is-entering", active && effectiveMotion() !== "off");
     });
-
-    if (previousPanel && previousPanel !== nextPanel) {
-        previousPanel.classList.add("is-leaving");
-        previousPanel.classList.remove("is-active");
-    }
-
-    nextPanel.classList.add("is-active", "is-entering");
-    state.tabTransitionTimer = setTimeout(() => {
-        if (previousPanel) previousPanel.classList.remove("is-leaving");
-        nextPanel.classList.remove("is-entering");
-        state.tabTransitionTimer = null;
-    }, 170);
 
     if (tab === "config") {
         if (state.configDirty) {
@@ -1083,6 +878,12 @@ function switchTab(tab) {
     if (tab === "audit") loadAudit();
 }
 
+function setStatusBadge(text, status) {
+    const badge = $("#statusBadge");
+    if (badge.textContent !== text) badge.textContent = text;
+    badge.className = `status-pill ${status}`;
+}
+
 function renderStatus(data) {
     const { status, info } = data;
     const players = Array.isArray(info.online_players) ? info.online_players : [];
@@ -1093,7 +894,6 @@ function renderStatus(data) {
     const playerSourceLabels = { rest: "REST API", rcon: "RCON 回退", none: "不可用" };
     const playerCountAvailable = playersQueryOk;
     const maxPlayers = info.max_players || "0";
-    const statusBadge = $("#statusBadge");
     const dockerPending = status.backend === "docker" && status.container_running && !status.ready;
     const phaseLabels = {
         installing: "安装中",
@@ -1106,8 +906,7 @@ function renderStatus(data) {
     const statusText = dockerPending ? (phaseLabels[status.phase] || "准备中") : (status.running ? "运行中" : "已停止");
     const statusClass = dockerPending && status.phase !== "failed" && status.phase !== "error" ? "is-loading" : status.running ? "is-online" : "is-offline";
 
-    statusBadge.textContent = statusText;
-    statusBadge.className = `status-pill ${statusClass}`;
+    setStatusBadge(statusText, statusClass);
 
     const gameVersion = info.game_version || "-";
     const gamePort = info.port || "-";
@@ -1175,7 +974,7 @@ function appendSystemHistory(system) {
     state.systemHistory = state.systemHistory.slice(-30);
 }
 
-function drawTrendChart(canvas, values, color, maxValue = 100) {
+function drawTrendChart(canvas, values, color, gridColor, maxValue = 100) {
     if (!canvas || !canvas.getContext) return;
     const ctx = canvas.getContext("2d");
     const rect = canvas.getBoundingClientRect();
@@ -1194,10 +993,9 @@ function drawTrendChart(canvas, values, color, maxValue = 100) {
     const padding = 8;
     const plotWidth = width - padding * 2;
     const plotHeight = height - padding * 2;
-    const points = values.length ? values : [0];
     const scaleMax = Math.max(1, maxValue);
 
-    ctx.strokeStyle = "rgba(154, 190, 255, 0.18)";
+    ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
     [0.25, 0.5, 0.75].forEach((ratio) => {
         const y = padding + plotHeight * ratio;
@@ -1207,15 +1005,16 @@ function drawTrendChart(canvas, values, color, maxValue = 100) {
         ctx.stroke();
     });
 
-    const coords = points.map((value, index) => {
-        const x = padding + (points.length === 1 ? plotWidth : (index / (points.length - 1)) * plotWidth);
+    if (!values.length) return;
+    const coords = values.map((value, index) => {
+        const x = padding + (values.length === 1 ? plotWidth : (index / (values.length - 1)) * plotWidth);
         const y = padding + plotHeight - (Math.max(0, Math.min(value, scaleMax)) / scaleMax) * plotHeight;
         return [x, y];
     });
 
     const gradient = ctx.createLinearGradient(0, padding, 0, height - padding);
-    gradient.addColorStop(0, color.replace("0.95", "0.22"));
-    gradient.addColorStop(1, color.replace("0.95", "0"));
+    gradient.addColorStop(0, color);
+    gradient.addColorStop(1, "transparent");
     ctx.beginPath();
     coords.forEach(([x, y], index) => {
         if (index === 0) ctx.moveTo(x, y);
@@ -1225,7 +1024,9 @@ function drawTrendChart(canvas, values, color, maxValue = 100) {
     ctx.lineTo(coords[0][0], height - padding);
     ctx.closePath();
     ctx.fillStyle = gradient;
+    ctx.globalAlpha = 0.18;
     ctx.fill();
+    ctx.globalAlpha = 1;
 
     ctx.beginPath();
     coords.forEach(([x, y], index) => {
@@ -1237,15 +1038,24 @@ function drawTrendChart(canvas, values, color, maxValue = 100) {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.stroke();
+
+    const [lastX, lastY] = coords.at(-1);
+    ctx.beginPath();
+    ctx.arc(lastX, lastY, 2.5, 0, 2 * Math.PI);
+    ctx.fillStyle = color;
+    ctx.fill();
 }
 
 function renderSystemCharts() {
     const history = state.systemHistory;
-    const loadMax = Math.max(1, ...history.map((item) => item.load), 1) * 1.2;
-    drawTrendChart($("#systemCpuChart"), history.map((item) => item.cpu), "rgba(47, 111, 237, 0.95)");
-    drawTrendChart($("#systemMemoryChart"), history.map((item) => item.memory), "rgba(124, 92, 255, 0.95)");
-    drawTrendChart($("#systemDiskChart"), history.map((item) => item.disk), "rgba(21, 127, 92, 0.95)");
-    drawTrendChart($("#systemLoadChart"), history.map((item) => item.load), "rgba(185, 107, 0, 0.95)", loadMax);
+    const loadMax = Math.max(1, ...history.map((item) => item.load)) * 1.2;
+    const theme = getComputedStyle(document.body);
+    const color = (token, fallback) => theme.getPropertyValue(token).trim() || fallback;
+    const grid = color("--chart-grid", "rgba(113, 127, 149, 0.25)");
+    drawTrendChart($("#systemCpuChart"), history.map((item) => item.cpu), color("--chart-cpu", "#2f6fed"), grid);
+    drawTrendChart($("#systemMemoryChart"), history.map((item) => item.memory), color("--chart-memory", "#087f77"), grid);
+    drawTrendChart($("#systemDiskChart"), history.map((item) => item.disk), color("--chart-disk", "#278152"), grid);
+    drawTrendChart($("#systemLoadChart"), history.map((item) => item.load), color("--chart-load", "#a9610b"), grid, loadMax);
 }
 
 function renderSystem(data) {
@@ -1349,8 +1159,7 @@ async function refreshAll() {
         refreshSystem();
     } catch (error) {
         if (generation !== state.requestGenerations.status) return;
-        $("#statusBadge").textContent = "连接失败";
-        $("#statusBadge").className = "status-pill is-offline";
+        setStatusBadge("连接失败", "is-offline");
         updateActionButtons(false);
         setMessage($("#actionMsg"), error.message, "error");
         refreshSystem();
@@ -2567,7 +2376,7 @@ function getConfigGroupTitle(key) {
     return configGroups.find((group) => group.fields.some((field) => field[0] === key))?.title || "其他配置";
 }
 
-function showConfigDiffConfirm(diffs, restart) {
+function showConfigDiffConfirm(diffs, restart, invoker) {
     const modal = $("#configConfirmModal");
     const list = $("#configDiffList");
     $("#configConfirmTitle").textContent = restart ? "确认保存并重启" : "确认保存配置";
@@ -2612,8 +2421,7 @@ function showConfigDiffConfirm(diffs, restart) {
         return group;
     }));
 
-    modal.classList.add("is-open");
-    modal.setAttribute("aria-hidden", "false");
+    showModal(modal, null, invoker);
 
     return new Promise((resolve) => {
         state.configConfirmResolve = resolve;
@@ -2622,12 +2430,11 @@ function showConfigDiffConfirm(diffs, restart) {
 
 function closeConfigDiffConfirm(result) {
     const modal = $("#configConfirmModal");
-    modal.classList.remove("is-open");
-    modal.setAttribute("aria-hidden", "true");
     if (state.configConfirmResolve) {
         state.configConfirmResolve(result);
         state.configConfirmResolve = null;
     }
+    hideModal(modal);
 }
 
 function validateConfig() {
@@ -2696,7 +2503,7 @@ async function saveConfig(restart) {
         return;
     }
 
-    const confirmed = await showConfigDiffConfirm(diffs, restart);
+    const confirmed = await showConfigDiffConfirm(diffs, restart, busyButton);
     if (!confirmed) {
         setMessage($("#configMsg"), "已取消保存，配置没有变化。");
         showToast("已取消保存", "info");
@@ -2870,7 +2677,7 @@ function renderSaveStatus() {
     if (dashboardWorld) dashboardWorld.textContent = active.world_id || "未检测到";
     if (dashboardMeta) {
         dashboardMeta.textContent = active.world_id
-            ? `${formatBytes(active.size_bytes)} · ${formatOptional(active.updated_at)}`
+            ? `${formatBytes(active.size_bytes)} · ${formatAuditTime(active.updated_at)}`
             : "等待存档状态";
     }
     if (!card) return;
@@ -2878,7 +2685,7 @@ function renderSaveStatus() {
     const title = document.createElement("div");
     const eyebrow = document.createElement("p");
     eyebrow.className = "eyebrow";
-    eyebrow.textContent = "Active World";
+    eyebrow.textContent = "当前世界";
     const name = document.createElement("h3");
     name.textContent = active.world_id || "未检测到当前世界 ID";
     const desc = document.createElement("p");
@@ -2894,7 +2701,7 @@ function renderSaveStatus() {
     meta.className = "save-slot-meta";
     meta.append(
         createSaveMeta("大小", formatBytes(active.size_bytes)),
-        createSaveMeta("更新时间", formatOptional(active.updated_at)),
+        createSaveMeta("更新时间", formatAuditTime(active.updated_at)),
         createSaveMeta("存档根目录", formatOptional(active.savegames_root))
     );
 
@@ -3383,12 +3190,7 @@ function bindEvents() {
     $("#interactionModal").addEventListener("click", (event) => {
         if (event.target.id === "interactionModal" && !event.currentTarget.classList.contains("is-progress")) closeDialog(null);
     });
-    document.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape") return;
-        if ($("#interactionModal")?.classList.contains("is-open") && !$("#interactionModal")?.classList.contains("is-progress")) {
-            closeDialog(null);
-        }
-    });
+    document.addEventListener("keydown", handleModalKeydown);
     $("#rconForm").addEventListener("submit", sendRcon);
     $$(".quick-command").forEach((button) => {
         button.addEventListener("click", () => quickRconCommand(button.dataset.rconCommand));
@@ -3400,18 +3202,16 @@ function bindEvents() {
     $$("[data-action]").forEach((button) => {
         button.addEventListener("click", () => serverAction(button.dataset.action));
     });
-    $(".tabs")?.addEventListener("scroll", updateTabIndicator, { passive: true });
     window.addEventListener("resize", () => {
         renderSystemCharts();
-        updateTabIndicator();
+        updateTabIndicator({ reveal: true });
     });
-    window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", applyPreferences);
+    systemTheme.addEventListener("change", applyPreferences);
+    systemReducedMotion.addEventListener("change", applyPreferences);
 }
 
 renderConfigForm();
 applyPreferences();
-initParticles();
-initCursorGlow();
 bindEvents();
 updateTabIndicator();
 refreshAll();

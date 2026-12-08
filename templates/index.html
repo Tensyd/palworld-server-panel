@@ -5,35 +5,41 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Palworld 服务器管理面板</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='app.css', v=app_version) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='panels.css', v=app_version) }}">
 </head>
 <body>
-    <canvas id="ambientParticles" aria-hidden="true"></canvas>
-    <div id="cursorGlow" aria-hidden="true"></div>
     <div class="app-shell">
         <header class="topbar">
-            <div>
-                <p class="eyebrow">Palworld Control Center</p>
-                <h1>服务器管理面板</h1>
+            <div class="brand">
+                <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+                <div class="brand-copy">
+                    <h1>Palworld</h1>
+                    <p>服务器管理面板</p>
+                </div>
             </div>
             <div class="topbar-actions">
-                <label class="shell-select">
-                    <span>主题</span>
-                    <select id="themeSelect" aria-label="主题">
-                        <option value="system">跟随系统</option>
-                        <option value="light">浅色玻璃</option>
-                        <option value="dark">深色星空</option>
-                    </select>
-                </label>
-                <label class="shell-select">
-                    <span>动效</span>
-                    <select id="motionSelect" aria-label="动效强度">
-                        <option value="luxe">华丽</option>
-                        <option value="light">轻量</option>
-                        <option value="off">关闭</option>
-                    </select>
-                </label>
-                <span id="statusBadge" class="status-pill is-loading">检测中</span>
-                <button id="refreshBtn" class="icon-button" type="button" aria-label="刷新">刷新</button>
+                <div class="topbar-status">
+                    <span id="statusBadge" class="status-pill is-loading" role="status">检测中</span>
+                    <button id="refreshBtn" class="icon-button refresh-button" type="button"><span aria-hidden="true"></span>刷新</button>
+                </div>
+                <div class="topbar-preferences">
+                    <label class="shell-select">
+                        <span class="preference-label">主题</span>
+                        <select id="themeSelect" aria-label="主题">
+                            <option value="system">跟随系统</option>
+                            <option value="light">浅色</option>
+                            <option value="dark">深色</option>
+                        </select>
+                    </label>
+                    <label class="shell-select">
+                        <span class="preference-label">动效</span>
+                        <select id="motionSelect" aria-label="动效强度">
+                            <option value="luxe">完整</option>
+                            <option value="light">轻量</option>
+                            <option value="off">关闭</option>
+                        </select>
+                    </label>
+                </div>
             </div>
         </header>
 
@@ -54,34 +60,39 @@
         <main>
             <section id="tab-dashboard" class="tab-panel is-active">
                 <div class="hero-panel">
-                    <div class="hero-map" aria-hidden="true"></div>
-                    <div class="hero-pulse hero-pulse-a" aria-hidden="true"></div>
-                    <div class="hero-pulse hero-pulse-b" aria-hidden="true"></div>
-                    <div>
-                        <p class="eyebrow">Current Server</p>
-                        <h2 id="serverName">加载中...</h2>
-                        <p id="serverDesc" class="muted">正在读取服务器信息</p>
-                        <p id="serverUptime" class="small muted">-</p>
-                        <div class="server-chip-row" aria-label="服务器详情">
-                            <span class="server-chip">版本 <b id="gameVersion">-</b></span>
-                            <span class="server-chip">端口 <b id="gamePort">-</b></span>
+                    <div class="hero-content">
+                        <div>
+                            <p class="eyebrow hero-label">专用服务器</p>
+                            <h2 id="serverName">加载中…</h2>
+                            <p id="serverDesc" class="muted">正在读取服务器信息</p>
                         </div>
-                    </div>
-                    <div class="hero-actions">
-                        <button class="primary success" type="button" data-action="start">启动</button>
-                        <button class="primary warning" type="button" data-action="restart">重启</button>
-                        <button class="primary danger" type="button" data-action="stop">停止</button>
+                        <div class="server-meta">
+                            <div class="server-chip-row" aria-label="服务器详情">
+                                <span class="server-chip">版本 <b id="gameVersion">-</b></span>
+                                <span class="server-chip">端口 <b id="gamePort">-</b></span>
+                            </div>
+                            <p id="serverUptime" class="small muted">-</p>
+                        </div>
+                        <div class="hero-actions" role="group" aria-label="服务器控制">
+                            <button class="primary success" type="button" data-action="start"><span class="action-icon" aria-hidden="true"></span>启动</button>
+                            <button class="primary warning" type="button" data-action="restart"><span class="action-icon" aria-hidden="true"></span>重启</button>
+                            <button class="primary danger" type="button" data-action="stop"><span class="action-icon" aria-hidden="true"></span>停止</button>
+                        </div>
+                        <div id="actionMsg" class="message" role="status"></div>
                     </div>
                 </div>
 
-                <div class="cockpit-grid" aria-label="运维驾驶舱摘要">
+                <div class="section-heading overview-heading">
+                    <h3 id="overviewTitle">运行概览</h3>
+                </div>
+                <div class="cockpit-grid" role="group" aria-labelledby="overviewTitle">
                     <article class="cockpit-card cockpit-status">
                         <span>运行状态</span>
                         <strong id="cockpitStatus">检测中</strong>
                         <small id="cockpitBackend">后端：-</small>
                     </article>
                     <article class="cockpit-card has-ring">
-                        <div class="ring-gauge" id="playerRing" style="--value:0">
+                        <div class="ring-gauge" id="playerRing" aria-hidden="true">
                             <span id="playerRingValue">0%</span>
                         </div>
                         <div>
@@ -91,7 +102,7 @@
                         </div>
                     </article>
                     <article class="cockpit-card has-ring">
-                        <div class="ring-gauge" id="cpuRing" style="--value:0">
+                        <div class="ring-gauge" id="cpuRing" aria-hidden="true">
                             <span id="cpuRingValue">-</span>
                         </div>
                         <div>
@@ -109,10 +120,7 @@
 
                 <section class="system-overview" aria-label="机器状态概览">
                     <div class="section-heading">
-                        <div>
-                            <p class="eyebrow">Machine</p>
-                            <h3>机器状态概览</h3>
-                        </div>
+                        <h3>机器状态概览</h3>
                         <span class="small muted" id="systemUpdated">每 10 秒自动刷新</span>
                     </div>
                     <div class="system-grid">
@@ -156,27 +164,26 @@
                         </article>
                     </div>
                 </section>
-
-                <div id="actionMsg" class="message" role="status"></div>
             </section>
 
             <section id="tab-players" class="tab-panel">
                 <div class="panel">
                     <div class="panel-header">
                         <div>
-                            <p class="eyebrow">Players</p>
                             <h2>在线玩家</h2>
                         </div>
-                        <span id="playerCountBadge" class="soft-pill">0 人</span>
-                        <span id="playerSourceBadge" class="soft-pill">获取中</span>
+                        <div class="button-row" aria-label="玩家计数和数据来源">
+                            <span id="playerCountBadge" class="soft-pill">0 人</span>
+                            <span id="playerSourceBadge" class="soft-pill">获取中</span>
+                        </div>
                     </div>
                     <div class="table-wrap">
                         <table>
                             <thead>
                                 <tr>
-                                    <th>玩家名称</th>
-                                    <th>账号 / Player ID</th>
-                                    <th>等级 / Ping</th>
+                                    <th scope="col">玩家名称</th>
+                                    <th scope="col">账号 / Player ID</th>
+                                    <th scope="col">等级 / Ping</th>
                                 </tr>
                             </thead>
                             <tbody id="playerList">
@@ -191,7 +198,6 @@
                 <div class="panel">
                     <div class="panel-header">
                         <div>
-                            <p class="eyebrow">Logs</p>
                             <h2>服务器日志</h2>
                         </div>
                         <div class="button-row">
@@ -200,7 +206,7 @@
                         </div>
                     </div>
                     <div class="terminal-toolbar">
-                        <input id="logSearchInput" type="search" placeholder="搜索日志关键字">
+                        <input id="logSearchInput" type="search" aria-label="搜索日志" placeholder="搜索日志关键字">
                         <div class="terminal-filters" aria-label="日志级别筛选">
                             <button class="terminal-filter is-active" type="button" data-log-level="all">全部</button>
                             <button class="terminal-filter" type="button" data-log-level="error">Error</button>
@@ -209,7 +215,7 @@
                         </div>
                         <button class="secondary is-on" type="button" id="logScrollBtn">自动滚动：开</button>
                     </div>
-                    <pre id="logContainer" class="log-box">加载中...</pre>
+                    <pre id="logContainer" tabindex="0" role="region" aria-label="服务器日志" class="log-box">加载中...</pre>
                 </div>
             </section>
 
@@ -217,7 +223,6 @@
                 <div class="panel">
                     <div class="panel-header">
                         <div>
-                            <p class="eyebrow">Settings</p>
                             <h2>服务器配置</h2>
                         </div>
                         <div class="button-row">
@@ -234,7 +239,6 @@
                 <div class="panel">
                     <div class="panel-header">
                         <div>
-                            <p class="eyebrow">Save Slots</p>
                             <h2>存档管理</h2>
                         </div>
                         <div class="button-row">
@@ -256,7 +260,6 @@
                 <div class="panel mod-panel">
                     <div class="panel-header">
                         <div>
-                            <p class="eyebrow">Mod Manager</p>
                             <h2>MOD 管理</h2>
                         </div>
                         <div class="button-row">
@@ -294,12 +297,11 @@
                 <div class="panel">
                     <div class="panel-header">
                         <div>
-                            <p class="eyebrow">Remote Console</p>
                             <h2>RCON 控制台</h2>
                         </div>
                     </div>
                     <form id="rconForm" class="console-form">
-                        <input id="rconInput" autocomplete="off" placeholder="ShowPlayers / Info / Broadcast 消息">
+                        <input id="rconInput" aria-label="RCON 命令" autocomplete="off" placeholder="ShowPlayers / Info / Broadcast 消息">
                         <button class="primary" type="submit">发送</button>
                     </form>
                     <div class="quick-command-row" aria-label="RCON 快捷命令">
@@ -308,7 +310,7 @@
                         <button class="quick-command" type="button" data-rcon-command="Save">Save</button>
                         <button class="quick-command" type="button" data-rcon-command="Broadcast">Broadcast</button>
                     </div>
-                    <div id="rconOutput" class="console-output">等待命令...</div>
+                    <div id="rconOutput" tabindex="0" role="region" aria-label="RCON 输出" class="console-output">等待命令...</div>
                 </div>
             </section>
 
@@ -316,7 +318,6 @@
                 <div class="panel">
                     <div class="panel-header">
                         <div>
-                            <p class="eyebrow">Audit Trail</p>
                             <h2>操作记录</h2>
                         </div>
                         <div class="button-row audit-toolbar">
@@ -337,7 +338,6 @@
                 <div class="panel update-panel">
                     <div class="panel-header">
                         <div>
-                            <p class="eyebrow">Auto Update</p>
                             <h2>Palworld 更新管理</h2>
                         </div>
                         <div class="button-row">
@@ -369,7 +369,7 @@
                         </article>
                     </div>
                     <div id="updateSteps" class="update-steps"></div>
-                    <pre id="updateLog" class="log-box update-log">等待更新日志...</pre>
+                    <pre id="updateLog" tabindex="0" role="region" aria-label="更新日志" class="log-box update-log">等待更新日志...</pre>
                 </div>
             </section>
 
@@ -377,7 +377,6 @@
                 <div class="panel install-panel">
                     <div class="panel-header">
                         <div>
-                            <p class="eyebrow">Installer</p>
                             <h2>Palworld 安装向导</h2>
                         </div>
                         <div class="button-row">
@@ -411,7 +410,7 @@
                     </div>
                     <div id="installChecks" class="install-checks"></div>
                     <div id="installSteps" class="update-steps"></div>
-                    <pre id="installLog" class="log-box update-log">等待安装日志...</pre>
+                    <pre id="installLog" tabindex="0" role="region" aria-label="安装日志" class="log-box update-log">等待安装日志...</pre>
                 </div>
             </section>
         </main>
@@ -421,7 +420,6 @@
         <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="configConfirmTitle">
             <div class="modal-header">
                 <div>
-                    <p class="eyebrow">Confirm Changes</p>
                     <h2 id="configConfirmTitle">确认保存配置</h2>
                 </div>
                 <button id="configConfirmClose" class="icon-button" type="button" aria-label="关闭">关闭</button>
@@ -439,7 +437,7 @@
         <div class="modal-card interaction-card" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
             <div class="modal-header">
                 <div>
-                    <p id="dialogEyebrow" class="eyebrow">Action</p>
+                    <p id="dialogEyebrow" class="eyebrow"></p>
                     <h2 id="dialogTitle">确认操作</h2>
                 </div>
                 <button id="dialogClose" class="icon-button" type="button" aria-label="关闭">关闭</button>
