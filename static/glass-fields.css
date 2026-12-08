@@ -1,0 +1,635 @@
+/* Text entry, native pickers, range controls, and switches. */
+:root {
+    --entry-fill: linear-gradient(158deg, #ffffffdc, #ecf3f8a6);
+    --entry-clear: linear-gradient(153deg, #ffffffed 4%, #e9f4fa72 50%, #bddef49c);
+    --entry-optics: linear-gradient(153deg, #ffffff8c, #f2f9ff34 45%, #a9d4f960);
+    --entry-track: #b8c8d481;
+    --entry-knob: linear-gradient(155deg, #fff 15%, #e9f3fa 90%);
+    --entry-rim: var(--lens-rim);
+}
+
+body[data-theme="dark"] {
+    --entry-fill: linear-gradient(158deg, #334656bc, #172530b5);
+    --entry-clear: linear-gradient(153deg, #7894b6bc, #3c587d6e 57%, #2b425bba);
+    --entry-optics: linear-gradient(153deg, #c7e4ff70, #658ab924 45%, #5586b561);
+    --entry-track: #a9c2db46;
+}
+
+.glass-entry {
+    --clear-size: 42px;
+    --clear-gap: .42rem;
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 0px;
+    min-inline-size: 0;
+    align-items: start;
+    transition: grid-template-columns var(--motion-time) var(--ease-glass);
+}
+
+.glass-entry:has(.glass-clear):has(> :is(input, textarea):not(:placeholder-shown, :disabled, [readonly])) {
+    grid-template-columns: minmax(0, 1fr) calc(var(--clear-size) + var(--clear-gap));
+}
+
+.glass-entry > :is(input, textarea),
+.glass-native-select:not(.shell-select select) {
+    inline-size: 100%;
+    min-inline-size: 0;
+    border-color: var(--line);
+    background: var(--entry-fill);
+    box-shadow: var(--entry-rim);
+    transition: border-color var(--motion-time) ease, box-shadow var(--motion-time) ease;
+}
+
+.glass-entry > :is(input, textarea) {
+    grid-area: 1 / 1;
+}
+
+.glass-entry > input,
+.glass-native-select:not(.shell-select select) {
+    border-radius: 999px;
+}
+
+.glass-entry > textarea {
+    border-radius: 1.2rem;
+}
+
+.glass-entry > :is(input, textarea):hover:not(:disabled, [readonly]),
+.glass-native-select:hover:not(:disabled) {
+    border-color: var(--line-strong);
+}
+
+.glass-entry > :is(input, textarea):focus,
+.glass-native-select:focus {
+    border-color: var(--focus);
+}
+
+.glass-entry > :is(input, textarea):disabled,
+.glass-native-select:disabled {
+    opacity: .55;
+    cursor: default;
+}
+
+html[data-glass-backdrop=native] .glass-entry > :is(input, textarea)[data-glass-ready],
+html[data-glass-backdrop=native] .glass-native-select[data-glass-ready],
+html[data-glass-backdrop=native] .glass-clear[data-glass-ready] {
+    backdrop-filter: var(--liquid-refraction) saturate(1.15);
+}
+
+.glass-entry:has(.glass-clear) input::-webkit-search-cancel-button {
+    appearance: none;
+}
+
+.glass-clear {
+    position: relative;
+    display: grid;
+    grid-area: 1 / 2;
+    place-items: center;
+    justify-self: end;
+    inline-size: var(--clear-size);
+    block-size: 42px;
+    margin-block-start: 1px;
+    padding: 0;
+    background: var(--entry-clear);
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    box-shadow: var(--entry-rim), 0 3px 7px rgb(23 57 88 / .12);
+    opacity: 0;
+    visibility: hidden;
+    scale: .5;
+    translate: -1rem 0;
+    transition:
+        opacity var(--motion-time) ease,
+        scale var(--motion-time) var(--ease-glass),
+        translate var(--motion-time) var(--ease-glass),
+        visibility var(--motion-time);
+    transition-behavior: allow-discrete;
+}
+
+.glass-entry:has(> :is(input, textarea):not(:placeholder-shown, :disabled, [readonly])) > .glass-clear {
+    opacity: 1;
+    visibility: visible;
+    scale: 1;
+    translate: 0;
+}
+
+html[data-glass-backdrop=native] .glass-clear[data-glass-ready] {
+    background: var(--entry-optics);
+}
+
+.glass-clear::before,
+.glass-clear::after {
+    grid-area: 1 / 1;
+    content: "";
+    inline-size: .68rem;
+    block-size: 1.5px;
+    border-radius: 2px;
+    background: currentColor;
+    rotate: 45deg;
+}
+
+.glass-clear::after {
+    rotate: -45deg;
+}
+
+.glass-clear:hover {
+    color: var(--text);
+}
+
+.glass-entry > .glass-clear:active {
+    scale: .9;
+}
+
+.glass-entry.is-search input {
+    padding-inline-start: 2.25rem;
+}
+
+.glass-search-icon {
+    position: absolute;
+    inset-inline-start: .88rem;
+    inset-block-start: calc(50% - .43rem);
+    inline-size: .68rem;
+    block-size: .68rem;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    color: var(--muted);
+    pointer-events: none;
+}
+
+.glass-search-icon::after {
+    position: absolute;
+    inset-inline-start: 80%;
+    inset-block-start: 90%;
+    inline-size: .38rem;
+    block-size: 1.5px;
+    content: "";
+    border-radius: 2px;
+    background: currentColor;
+    transform-origin: left center;
+    rotate: 44deg;
+}
+
+.terminal-toolbar.has-glass-search {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+}
+
+.glass-log-search {
+    min-inline-size: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    border-radius: 1.25rem;
+    transition: box-shadow var(--motion-time) var(--ease-glass);
+}
+
+.glass-log-search > .glass-entry {
+    flex: 1 1 12.75rem;
+}
+
+.glass-log-search:has(.is-search > input:not(:placeholder-shown)) {
+    padding-block-end: .4rem;
+    background: var(--surface-soft);
+    box-shadow: var(--rim), inset 0 0 0 1px var(--line);
+}
+
+.glass-log-search:has(.is-search > input:not(:placeholder-shown)) > .glass-entry {
+    flex-basis: 100%;
+}
+
+.glass-log-search:has(.is-search > input:not(:placeholder-shown)) > .terminal-filters {
+    margin-inline-start: .45rem;
+    animation: search-results-layers var(--motion-time) var(--ease-glass) both;
+}
+
+.glass-log-search:focus-within:has(.is-search > input:placeholder-shown) .terminal-filter {
+    animation: search-layer-release var(--motion-time) var(--ease-glass) backwards;
+}
+
+.glass-log-search .terminal-filter:nth-of-type(2) { animation-delay: calc(var(--motion-time) * .09); }
+.glass-log-search .terminal-filter:nth-of-type(3) { animation-delay: calc(var(--motion-time) * .18); }
+.glass-log-search .terminal-filter:nth-of-type(4) { animation-delay: calc(var(--motion-time) * .27); }
+
+#tab-log .panel:has(.glass-log-search input:not(:placeholder-shown)) .log-box {
+    border-color: color-mix(in srgb, var(--blue) 42%, var(--line));
+}
+
+@keyframes search-layer-release {
+    from { opacity: .47; translate: -.48rem 0; }
+}
+
+@keyframes search-results-layers {
+    from { opacity: .65; translate: 0 -.3rem; }
+}
+
+.glass-entry[data-field-invalid] > :is(input, textarea),
+.glass-entry > :is(input, textarea).is-invalid {
+    border-color: var(--red);
+}
+
+.glass-field-error {
+    display: block;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    margin-block-start: .32rem;
+    padding: .25rem .58rem;
+    background: var(--red-soft);
+    color: var(--red);
+    border: 1px solid color-mix(in srgb, var(--red) 32%, var(--line));
+    border-radius: .75rem;
+    box-shadow: var(--rim);
+    font-size: .75rem;
+    line-height: 1.42;
+    overflow-wrap: anywhere;
+    animation: field-message-in var(--motion-time) var(--ease-glass) both;
+}
+
+@keyframes field-message-in {
+    from { opacity: 0; translate: 0 .4rem; scale: .94; filter: blur(2px); }
+}
+
+/* The picker stays in the browser's top layer and retains native keyboard and typeahead. */
+.glass-native-select:not(:disabled) {
+    cursor: pointer;
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+    .glass-native-select,
+    .glass-native-select::picker(select) {
+        appearance: base-select;
+    }
+
+    .glass-native-select {
+        align-items: center;
+        gap: .45rem;
+    }
+
+    .glass-native-select::picker-icon {
+        color: var(--muted);
+        transition: rotate var(--motion-time) var(--ease-glass);
+    }
+
+    .glass-native-select:open::picker-icon {
+        rotate: 180deg;
+    }
+
+    .glass-native-select::picker(select) {
+        max-block-size: min(19rem, 58dvh);
+        min-inline-size: min(anchor-size(width), 17rem);
+        padding: .36rem;
+        margin-block: .35rem;
+        background: var(--surface);
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+        border: 1px solid var(--line-strong);
+        border-radius: 1.12rem;
+        color: var(--text);
+        box-shadow: var(--entry-rim), 0 7px 22px rgb(15 44 72 / .22);
+        opacity: 0;
+        scale: .95 .85;
+        transform-origin: top center;
+        transition: opacity var(--motion-time) ease, scale var(--motion-time) var(--ease-glass),
+            overlay var(--motion-time), display var(--motion-time);
+        transition-behavior: allow-discrete;
+    }
+
+    .glass-native-select:open::picker(select) {
+        opacity: 1;
+        scale: 1;
+        animation: glass-picker-unfold var(--motion-time) var(--ease-glass);
+    }
+
+    @starting-style {
+        .glass-native-select:open::picker(select) {
+            opacity: 0;
+            scale: .95 .85;
+        }
+    }
+
+    .glass-native-select option {
+        min-block-size: 2.34rem;
+        padding: .44rem .66rem;
+        border-radius: .7rem;
+        font-size: .875rem;
+        font-weight: 530;
+    }
+
+    .glass-native-select option:checked {
+        color: var(--blue);
+        background: var(--blue-soft);
+        font-weight: 720;
+    }
+
+    .glass-native-select option:focus-visible,
+    .glass-native-select option:hover:not(:disabled) {
+        color: var(--blue);
+        background: var(--blue-soft);
+        cursor: pointer;
+    }
+
+    .glass-native-select option::checkmark {
+        color: currentColor;
+        margin-inline-end: .25rem;
+    }
+}
+
+@keyframes glass-picker-unfold {
+    0% { clip-path: inset(0 33% 78% round 45% 45% 50% 50%); }
+    51% { clip-path: inset(0 3% 5% round 1.1rem); }
+    100% { clip-path: inset(0 round 1.12rem); }
+}
+
+/* Native ranges keep their input target and track. The resting pill gives way to a glass lens on hold. */
+.glass-range {
+    display: block;
+    position: relative;
+    min-inline-size: 0;
+}
+
+.glass-range > input[type="range"] {
+    display: block;
+    appearance: none;
+    inline-size: 100%;
+    block-size: 2.5rem;
+    margin: 0;
+    color: var(--blue);
+    touch-action: pan-y;
+}
+
+.glass-range > input:disabled {
+    opacity: .5;
+    cursor: default;
+}
+
+.glass-range input::-webkit-slider-runnable-track {
+    block-size: .48rem;
+    border-radius: 999px;
+    background: linear-gradient(90deg, currentColor var(--range-position), var(--entry-track) var(--range-position));
+}
+
+.glass-range input::-moz-range-track,
+.glass-range input::-moz-range-progress {
+    block-size: .48rem;
+    border-radius: 999px;
+    background: var(--entry-track);
+}
+
+.glass-range input::-moz-range-progress {
+    background: currentColor;
+}
+
+.glass-range input::-webkit-slider-thumb {
+    appearance: none;
+    inline-size: 25px;
+    block-size: 16px;
+    margin-block-start: calc((.48rem - 16px) / 2);
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--entry-knob);
+    box-shadow: var(--entry-rim), 0 2px 5px #1e486038;
+}
+
+.glass-range input::-moz-range-thumb {
+    inline-size: 25px;
+    block-size: 16px;
+    box-sizing: border-box;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--entry-knob);
+    box-shadow: var(--entry-rim), 0 2px 5px #1e486038;
+}
+
+.glass-range.is-sliding input::-webkit-slider-thumb {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+}
+
+.glass-range.is-sliding input::-moz-range-thumb {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+}
+
+.glass-range-lens {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 50%;
+    inset-inline-start: calc(var(--range-position, 50%) + var(--range-end-adjustment, 0px));
+    inline-size: 43px;
+    block-size: 24px;
+    border-radius: 999px;
+    color: var(--blue);
+    background: var(--entry-optics);
+    box-shadow: var(--optical-rim, var(--entry-rim)), 0 4px 9px #16385340;
+    backdrop-filter: blur(.3px) saturate(1.25);
+    pointer-events: none;
+    translate: -50% -50%;
+    opacity: 0;
+    scale: .57 .67;
+    transition: scale var(--motion-time) var(--ease-glass), opacity var(--motion-time) ease;
+}
+
+.glass-range.is-sliding .glass-range-lens {
+    opacity: 1;
+    scale: 1;
+}
+
+html[data-glass-backdrop=native] .glass-range-lens[data-glass-ready],
+html[data-glass-backdrop=native] .glass-switch-knob[data-glass-ready] {
+    backdrop-filter: var(--liquid-refraction) saturate(1.25);
+}
+
+/* A checkbox or a button role=switch owns all interaction. The glass track is decorative. */
+.field:has(> .glass-switch) {
+    position: relative;
+}
+
+.field > input.glass-switch {
+    position: absolute;
+    inset-inline-start: 0;
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    pointer-events: none;
+    white-space: nowrap;
+    border: 0;
+}
+
+.glass-switch-track {
+    --knob-shift: 0px;
+    --track-tint: var(--entry-track);
+    position: relative;
+    display: inline-block;
+    flex: 0 0 3.5rem;
+    inline-size: 3.5rem;
+    block-size: 1.6rem;
+    vertical-align: middle;
+}
+
+.glass-switch + .glass-switch-track {
+    block-size: 2.75rem;
+    margin: 0;
+    cursor: pointer;
+}
+
+.glass-switch-track::before {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: calc(50% - .8rem);
+    block-size: 1.6rem;
+    content: "";
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--track-tint);
+    box-shadow: inset 0 1px 2px #0c27332d;
+    transition: background var(--motion-time) ease;
+}
+
+.glass-switch-knob,
+.glass-switch-track:not(.has-glass-knob)::after {
+    position: absolute;
+    inset-block-start: calc(50% - .625rem);
+    inset-inline-start: .175rem;
+    inline-size: 1.85rem;
+    block-size: 1.25rem;
+    border: 1px solid #afc5d362;
+    border-radius: 999px;
+    background: var(--entry-knob);
+    box-shadow: var(--entry-rim), 0 1px 4px #17334848;
+    translate: var(--knob-shift) 0;
+    pointer-events: none;
+    transition: translate var(--motion-time) var(--ease-glass);
+}
+
+.glass-switch-track:not(.has-glass-knob)::after {
+    content: "";
+}
+
+.glass-switch:checked + .glass-switch-track,
+.glass-toggle[aria-checked="true"] > .glass-switch-track {
+    --knob-shift: 1.28rem;
+    --track-tint: color-mix(in srgb, var(--blue) 76%, var(--input-bg));
+}
+
+.glass-switch:focus-visible + .glass-switch-track::before {
+    outline: 2px solid var(--focus);
+    outline-offset: 3px;
+}
+
+.glass-switch:disabled + .glass-switch-track {
+    opacity: .5;
+    cursor: default;
+}
+
+.glass-switch-track.is-switching .glass-switch-knob {
+    animation: field-toggle-travel var(--motion-time) var(--ease-glass) both;
+}
+
+@keyframes field-toggle-travel {
+    42% {
+        scale: 1.32 1.17;
+        background: var(--entry-optics);
+        box-shadow: var(--optical-rim, var(--entry-rim)), 0 3px 7px #17334836;
+    }
+}
+
+.glass-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .52rem;
+    min-block-size: 44px;
+    min-inline-size: 0;
+    padding: .25rem .43rem .25rem .68rem;
+    color: var(--muted);
+    background: var(--entry-fill);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    box-shadow: var(--entry-rim);
+    font-size: .8125rem;
+    font-weight: 660;
+    white-space: nowrap;
+}
+
+.glass-toggle:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--line-strong);
+}
+
+.glass-toggle[aria-checked="true"] {
+    color: var(--blue);
+}
+
+@media (max-width: 41rem) {
+    .terminal-toolbar.has-glass-search {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .glass-log-search {
+        inline-size: 100%;
+    }
+
+    .glass-log-search > .glass-entry {
+        flex-basis: 100%;
+    }
+}
+
+@media (pointer: coarse) {
+    .glass-entry {
+        --clear-size: 44px;
+    }
+
+    .glass-clear {
+        block-size: 44px;
+        margin-block-start: 0;
+    }
+
+    .glass-entry > :is(input, textarea),
+    .glass-native-select:not(.shell-select select) {
+        font-size: 1rem;
+    }
+
+    .glass-range > input[type="range"] {
+        block-size: 2.75rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .glass-clear,
+    .glass-range-lens,
+    .glass-switch-knob {
+        transition: none;
+    }
+
+    .glass-field-error,
+    .glass-native-select:open::picker(select) {
+        animation: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .glass-switch-track::before {
+        border-color: ButtonText;
+    }
+
+    .glass-switch:checked + .glass-switch-track::before,
+    .glass-toggle[aria-checked="true"] > .glass-switch-track::before {
+        background: Highlight;
+    }
+
+    .glass-switch-knob,
+    .glass-range-lens {
+        background: ButtonFace;
+        border: 1px solid ButtonText;
+    }
+
+    .glass-switch-knob,
+    .glass-switch-track::before {
+        forced-color-adjust: none;
+    }
+}

@@ -1,0 +1,262 @@
+/* A common glass surface for panel actions and segmented choices. */
+:root {
+    --control-rim: inset 0 1px 1px #fff, inset 0 -2px 2px #57789936, inset 0 0 0 1px #9daeb83d;
+    --control-glint: #fffdf8d9;
+    --control-glint-tail: #d9edff61;
+    --toolbar-material: linear-gradient(166deg, #fffffff0, #e7f0f8b9 60%, #dfeaf1bb);
+    --control-track-line: #365d8729;
+}
+
+body[data-theme="dark"] {
+    --control-rim: inset 0 1px 1px #d8eaff88, inset 0 -2px 2px #050d1caa, inset 0 0 0 1px #abc8ee29;
+    --control-glint: #d9ebffa1;
+    --control-glint-tail: #79a8e952;
+    --toolbar-material: linear-gradient(166deg, #40566bbf, #283b50ce 60%, #202f41ba);
+    --control-track-line: #b8d5fd4a;
+}
+
+:is([data-glass-group], .save-slot-actions) {
+    position: relative;
+    isolation: isolate;
+    gap: .3rem;
+    max-inline-size: 100%;
+    padding: .18rem;
+    border: 1px solid var(--line);
+    border-radius: 1.15rem;
+    background: var(--toolbar-material);
+    box-shadow: var(--control-rim), 0 3px 10px #172b4213;
+    -webkit-backdrop-filter: blur(9px) saturate(1.14);
+    backdrop-filter: blur(9px) saturate(1.14);
+    transition: scale var(--motion-time) var(--ease-glass);
+}
+
+html[data-glass-backdrop="native"] [data-glass-group][data-glass-ready] {
+    backdrop-filter: var(--liquid-refraction) saturate(1.14);
+}
+
+.quick-command-row[data-glass-group],
+.save-slot-actions {
+    inline-size: fit-content;
+}
+
+.save-slot-actions {
+    justify-self: end;
+}
+
+.save-slot-actions:has(.save-more[open]) {
+    z-index: 3;
+}
+
+:is([data-glass-group], .save-slot-actions) > button:not(.primary, .danger-soft),
+.save-slot-actions > .save-more > summary {
+    position: relative;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+}
+
+:is([data-glass-group], .save-slot-actions) > button:not(.primary, .danger-soft):enabled:is(:hover, :focus-visible),
+.save-slot-actions > .save-more > summary:is(:hover, :focus-visible) {
+    color: var(--text);
+    background: color-mix(in srgb, var(--surface-strong) 65%, transparent);
+}
+
+:is([data-glass-group], .save-slot-actions) > button.is-on {
+    color: var(--blue);
+}
+
+:is([data-glass-group], .save-slot-actions) > button + button:not(.is-busy, [data-glass-action])::after,
+.save-slot-actions > .save-more::before {
+    position: absolute;
+    inset: 28% auto 28% -.17rem;
+    inline-size: 1px;
+    background: var(--control-track-line);
+    pointer-events: none;
+    content: "";
+}
+
+[data-glass-interactive] {
+    isolation: isolate;
+}
+
+html[data-glass-backdrop="native"] [data-glass-interactive][data-glass-ready]:not([data-glass-group]) {
+    backdrop-filter: var(--liquid-refraction) saturate(1.18);
+}
+
+[data-glass-interactive]:not(.save-more-action) {
+    position: relative;
+}
+
+[data-glass-interactive]::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(ellipse .85em 1.1em at var(--glass-press-x, 50%) var(--glass-press-y, 50%),
+        var(--control-glint), var(--control-glint-tail) 55%, transparent),
+        radial-gradient(ellipse 45% 100% at var(--glass-press-x, 50%) var(--glass-press-y, 50%),
+            var(--control-glint-tail), transparent);
+    box-shadow: var(--control-rim);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-time) ease;
+    content: "";
+}
+
+[data-glass-interactive][data-glass-pressed]:not(:disabled)::before {
+    opacity: 1;
+    transition-duration: 64ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    body[data-motion="luxe"] [data-glass-interactive][data-glass-pressed]:not(:disabled) {
+        scale: 1.035 1.055;
+    }
+}
+
+body[data-motion]:not([data-motion="off"]) :is([data-glass-group], .save-slot-actions) > button:active:enabled {
+    scale: 1;
+}
+
+/* Translate only the material. The labelled native buttons stay put. */
+.terminal-filters,
+.audit-filters {
+    position: relative;
+    isolation: isolate;
+    background-image: linear-gradient(180deg, transparent 66%, var(--control-track-line) 68%, transparent 71%);
+}
+
+.glass-filter-lens {
+    position: absolute;
+    z-index: 0;
+    inset: 0 auto auto 0;
+    inline-size: var(--filter-w, 0);
+    block-size: var(--filter-h, 0);
+    border-radius: 999px;
+    translate: var(--filter-x, 0) var(--filter-y, 0);
+    background: var(--button-fill);
+    box-shadow: var(--control-rim), 0 2px 5px #1b38541a;
+    pointer-events: none;
+}
+
+html[data-glass-backdrop="native"] .glass-filter-lens[data-glass-ready] {
+    background: var(--clear-lens);
+    backdrop-filter: var(--liquid-refraction) saturate(1.16);
+}
+
+.is-filter-travelling .glass-filter-lens {
+    transition: translate var(--motion-time) var(--ease-glass),
+        inline-size var(--motion-time) var(--ease-glass),
+        block-size var(--motion-time) var(--ease-glass);
+}
+
+body[data-motion="luxe"] .is-filter-travelling .glass-filter-lens {
+    animation: filter-travel 260ms var(--ease-glass);
+}
+
+@keyframes filter-travel {
+    0%, 100% { scale: 1; }
+    45% { scale: 1.10 1.16; }
+}
+
+[data-glass-filter-ready] > button {
+    position: relative;
+    z-index: 1;
+}
+
+[data-glass-filter-ready] > button.is-active {
+    color: var(--blue);
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+/* The bridge appears first, then falls away as the action surface settles. */
+.save-more[open] {
+    isolation: isolate;
+}
+
+.save-more[open] summary {
+    background: var(--toolbar-material);
+    box-shadow: var(--control-rim);
+}
+
+.save-more[open]::after {
+    position: absolute;
+    z-index: -1;
+    inset: calc(100% - 5px) .75rem auto;
+    block-size: .85rem;
+    border-radius: 0 0 56% 56%;
+    background: var(--toolbar-material);
+    pointer-events: none;
+    opacity: 0;
+    animation: glass-menu-bridge var(--motion-time) var(--ease-glass);
+    content: "";
+}
+
+.save-more[data-glass-menu-up]::after {
+    inset: auto .75rem calc(100% - 5px);
+    border-radius: 56% 56% 0 0;
+    transform-origin: bottom;
+}
+
+.save-more[open] .save-more-action {
+    z-index: 1;
+    inset-block-start: calc(100% + .36rem);
+    border-color: var(--line-strong);
+    background: var(--toolbar-material);
+    box-shadow: var(--control-rim), var(--shadow);
+    transform-origin: top right;
+    --menu-offset: -.65rem;
+    animation: glass-menu-outgrow var(--motion-time) var(--ease-glass);
+}
+
+.save-more[open][data-glass-menu-up] .save-more-action {
+    inset-block: auto calc(100% + .36rem);
+    transform-origin: bottom right;
+    --menu-offset: .65rem;
+}
+
+.save-more[open] .save-more-action:hover:enabled {
+    background: var(--red-soft);
+}
+
+@keyframes glass-menu-outgrow {
+    from { opacity: .3; transform: translateY(var(--menu-offset)) scale(.72, .42); }
+    64% { opacity: 1; transform: translateY(0) scale(1.045, 1.055); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes glass-menu-bridge {
+    from { opacity: .9; transform: scale(.72, .55); }
+    54% { opacity: .72; transform: scale(.38, 1); }
+    to { opacity: 0; transform: scaleX(.06); }
+}
+
+body[data-motion="off"] [data-glass-interactive][data-glass-pressed]::before {
+    transition-duration: 0ms;
+}
+
+body[data-motion="off"] :is(.quick-command, .field-reset, .save-more summary, .save-more-action):active {
+    scale: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body[data-motion="luxe"] .is-filter-travelling .glass-filter-lens,
+    .save-more[open]::after,
+    .save-more[open] .save-more-action {
+        animation: none;
+    }
+}
+
+@media (forced-colors: active) {
+    [data-glass-filter-ready] > button.is-active {
+        color: HighlightText;
+        background: Highlight;
+    }
+
+    .glass-filter-lens,
+    [data-glass-interactive]::before {
+        visibility: hidden;
+    }
+}

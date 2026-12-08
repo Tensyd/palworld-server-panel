@@ -7,6 +7,9 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='app.css', v=app_version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='panels.css', v=app_version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='liquid-glass.css', v=app_version) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='glass-feedback.css', v=app_version) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='glass-controls.css', v=app_version) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='glass-fields.css', v=app_version) }}">
 </head>
 <body>
     <div class="app-shell">
@@ -20,7 +23,7 @@
             </div>
             <div class="topbar-actions">
                 <div class="topbar-status">
-                    <span id="statusBadge" class="status-pill is-loading" role="status">检测中</span>
+                    <span id="statusBadge" data-liquid-glass="field" class="status-pill is-loading" role="status">检测中</span>
                     <button id="refreshBtn" class="icon-button refresh-button" type="button"><span aria-hidden="true"></span>刷新</button>
                 </div>
                 <div class="topbar-preferences">
@@ -206,7 +209,7 @@
                         </div>
                         <div class="button-row">
                             <button class="secondary" type="button" id="loadLogBtn">刷新</button>
-                            <button class="secondary is-on" type="button" id="logAutoBtn">自动刷新：开</button>
+                            <button class="glass-toggle" type="button" id="logAutoBtn" role="switch" aria-checked="true"><span>自动刷新</span><span class="glass-switch-track" aria-hidden="true"></span></button>
                         </div>
                     </div>
                     <div class="terminal-toolbar">
@@ -217,7 +220,7 @@
                             <button class="terminal-filter" type="button" data-log-level="warn">Warn</button>
                             <button class="terminal-filter" type="button" data-log-level="success">Success</button>
                         </div>
-                        <button class="secondary is-on" type="button" id="logScrollBtn">自动滚动：开</button>
+                        <button class="glass-toggle" type="button" id="logScrollBtn" role="switch" aria-checked="true"><span>自动滚动</span><span class="glass-switch-track" aria-hidden="true"></span></button>
                     </div>
                     <pre id="logContainer" tabindex="0" role="region" aria-label="服务器日志" class="log-box">加载中...</pre>
                 </div>
@@ -230,8 +233,8 @@
                             <h2>服务器配置</h2>
                         </div>
                         <div class="button-row">
-                            <button class="secondary" type="button" id="saveConfigBtn">保存配置</button>
-                            <button class="primary warning" type="button" id="saveRestartBtn">保存并重启</button>
+                            <button class="secondary" type="button" id="saveConfigBtn" data-glass-action>保存配置</button>
+                            <button class="primary warning" type="button" id="saveRestartBtn" data-glass-action>保存并重启</button>
                         </div>
                     </div>
                     <div id="configMsg" class="message panel-message" role="status" aria-live="polite"></div>
@@ -247,10 +250,10 @@
                         </div>
                         <div class="button-row">
                             <button class="secondary" type="button" id="refreshSavesBtn">刷新</button>
-                            <button class="secondary" type="button" id="backupCurrentSaveBtn">备份当前存档</button>
-                            <button class="primary" type="button" id="createSaveSlotBtn">创建新档</button>
-                            <button class="secondary" type="button" id="importSaveSlotBtn">导入存档</button>
-                            <button class="secondary" type="button" id="uploadSaveSlotBtn">上传存档</button>
+                            <button class="secondary" type="button" id="backupCurrentSaveBtn" data-glass-action>备份当前存档</button>
+                            <button class="primary" type="button" id="createSaveSlotBtn" data-glass-action>创建新档</button>
+                            <button class="secondary" type="button" id="importSaveSlotBtn" data-glass-action>导入存档</button>
+                            <button class="secondary" type="button" id="uploadSaveSlotBtn" data-glass-action>上传存档</button>
                             <input class="visually-hidden" type="file" id="saveUploadInput" accept=".zip,application/zip,application/x-zip-compressed">
                         </div>
                     </div>
@@ -268,9 +271,9 @@
                         </div>
                         <div class="button-row">
                             <button class="secondary" type="button" id="refreshModsBtn">刷新</button>
-                            <button class="primary" type="button" id="uploadModBtn">上传 MOD</button>
-                            <button class="primary warning" type="button" id="applyModsRestartBtn">应用并重启</button>
-                            <button class="secondary danger-soft" type="button" id="emptyModTrashBtn">清理废纸篓</button>
+                            <button class="primary" type="button" id="uploadModBtn" data-glass-action>上传 MOD</button>
+                            <button class="primary warning" type="button" id="applyModsRestartBtn" data-glass-action>应用并重启</button>
+                            <button class="secondary danger-soft" type="button" id="emptyModTrashBtn" data-glass-action>清理废纸篓</button>
                             <input class="visually-hidden" type="file" id="modUploadInput" accept=".pak,.sig,.zip,application/zip,application/x-zip-compressed">
                         </div>
                     </div>
@@ -306,13 +309,13 @@
                     </div>
                     <form id="rconForm" class="console-form">
                         <input id="rconInput" aria-label="RCON 命令" autocomplete="off" placeholder="ShowPlayers / Info / Broadcast 消息">
-                        <button class="primary" type="submit">发送</button>
+                        <button class="primary" type="submit" data-glass-action>发送</button>
                     </form>
                     <div class="quick-command-row" aria-label="RCON 快捷命令">
-                        <button class="quick-command" type="button" data-rcon-command="Info">Info</button>
-                        <button class="quick-command" type="button" data-rcon-command="ShowPlayers">ShowPlayers</button>
-                        <button class="quick-command" type="button" data-rcon-command="Save">Save</button>
-                        <button class="quick-command" type="button" data-rcon-command="Broadcast">Broadcast</button>
+                        <button class="quick-command" type="button" data-glass-action data-rcon-command="Info">Info</button>
+                        <button class="quick-command" type="button" data-glass-action data-rcon-command="ShowPlayers">ShowPlayers</button>
+                        <button class="quick-command" type="button" data-glass-action data-rcon-command="Save">Save</button>
+                        <button class="quick-command" type="button" data-glass-action data-rcon-command="Broadcast">Broadcast</button>
                     </div>
                     <div id="rconOutput" tabindex="0" role="region" aria-label="RCON 输出" class="console-output">等待命令...</div>
                 </div>
@@ -345,8 +348,8 @@
                             <h2>Palworld 更新管理</h2>
                         </div>
                         <div class="button-row">
-                            <button class="secondary" type="button" id="checkUpdateBtn">检查更新</button>
-                            <button class="primary warning" type="button" id="applyUpdateBtn">立即后台更新</button>
+                            <button class="secondary" type="button" id="checkUpdateBtn" data-glass-action>检查更新</button>
+                            <button class="primary warning" type="button" id="applyUpdateBtn" data-glass-action>立即后台更新</button>
                         </div>
                     </div>
                     <div id="updateMsg" class="message panel-message" role="status" aria-live="polite"></div>
@@ -384,9 +387,9 @@
                             <h2>Palworld 安装向导</h2>
                         </div>
                         <div class="button-row">
-                            <button class="secondary" type="button" id="checkInstallBtn">检查环境</button>
-                            <button class="primary success" type="button" id="installPalworldBtn">安装 Palworld</button>
-                            <button class="secondary" type="button" id="repairInstallBtn">修复安装</button>
+                            <button class="secondary" type="button" id="checkInstallBtn" data-glass-action>检查环境</button>
+                            <button class="primary success" type="button" id="installPalworldBtn" data-glass-action>安装 Palworld</button>
+                            <button class="secondary" type="button" id="repairInstallBtn" data-glass-action>修复安装</button>
                         </div>
                     </div>
                     <div id="installMsg" class="message panel-message" role="status" aria-live="polite"></div>
@@ -421,7 +424,7 @@
     </div>
 
     <div id="configConfirmModal" class="modal-backdrop" aria-hidden="true">
-        <div class="modal-card" role="dialog" data-liquid-glass="dialog" aria-modal="true" aria-labelledby="configConfirmTitle">
+        <div class="modal-card" role="dialog" data-liquid-glass="dialog" aria-modal="true" aria-labelledby="configConfirmTitle" aria-describedby="configConfirmText">
             <div class="modal-header">
                 <div>
                     <h2 id="configConfirmTitle">确认保存配置</h2>
@@ -438,7 +441,7 @@
     </div>
 
     <div id="interactionModal" class="modal-backdrop" aria-hidden="true">
-        <div class="modal-card interaction-card" role="dialog" data-liquid-glass="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+        <div class="modal-card interaction-card" role="dialog" data-liquid-glass="dialog" aria-modal="true" aria-labelledby="dialogTitle" aria-describedby="dialogText">
             <div class="modal-header">
                 <div>
                     <p id="dialogEyebrow" class="eyebrow"></p>
@@ -451,13 +454,30 @@
             <div class="modal-actions">
                 <button id="dialogCancel" class="secondary" type="button">取消</button>
                 <button id="dialogSubmit" class="primary" type="button">确认</button>
+                <div id="glassConfirm" class="glass-confirm" hidden>
+                    <span class="glass-confirm-fill" aria-hidden="true"></span>
+                    <span class="glass-confirm-label" aria-hidden="true"></span>
+                    <span id="glassConfirmThumb" class="glass-confirm-thumb" data-liquid-glass="control" tabindex="0"
+                        role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+                        aria-description="拖到末端，或按回车确认"></span>
+                </div>
             </div>
         </div>
     </div>
 
-    <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
+    <aside id="toastStack" class="toast-stack" aria-label="操作通知">
+        <p class="visually-hidden" role="status" id="toastAnnouncement"></p>
+        <div class="toast-tools" hidden>
+            <button class="secondary" id="toastExpand" type="button" aria-controls="toastList" aria-expanded="false"></button>
+            <button class="secondary" id="toastClear" type="button" hidden>清空</button>
+        </div>
+        <div id="toastList"></div>
+    </aside>
 
+    <script src="{{ url_for('static', filename='glass-feedback.js', v=app_version) }}"></script>
+    <script src="{{ url_for('static', filename='glass-fields.js', v=app_version) }}"></script>
     <script src="{{ url_for('static', filename='app.js', v=app_version) }}"></script>
+    <script src="{{ url_for('static', filename='glass-controls.js', v=app_version) }}"></script>
     <script src="{{ url_for('static', filename='liquid-glass.js', v=app_version) }}"></script>
 </body>
 </html>

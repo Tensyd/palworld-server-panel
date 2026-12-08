@@ -317,6 +317,10 @@ const configDefaults = {
     BuildingNameDisplayCacheTTLSeconds: "60",
 };
 
+const booleanFields = new Set(configGroups.flatMap(group =>
+    group.fields.filter(([, , type]) => type === "bool").map(([key]) => key)
+));
+
 const stringFields = new Set(["ServerName", "ServerDescription", "ServerPassword", "AdminPassword", "RandomizerSeed", "DenyTechnologyList", "AdditionalDropItemWhenPlayerKillingInPvPMode"]);
 
 function stripQuotes(value) {
@@ -330,7 +334,12 @@ function stripQuotes(value) {
 function normalizeSubmitValue(key, value) {
     const text = stripQuotes(value);
     if (stringFields.has(key)) return text;
-    return String(value ?? "").trim();
+    const trimmed = String(value ?? "").trim();
+    if (booleanFields.has(key)) {
+        if (/^(true|1)$/i.test(text)) return "True";
+        if (/^(false|0)$/i.test(text)) return "False";
+    }
+    return trimmed;
 }
 
 function setMessage(el, text, type = "") {
@@ -340,33 +349,21 @@ function setMessage(el, text, type = "") {
     if (["configMsg", "saveMsg", "modMsg", "updateMsg", "installMsg", "auditMsg"].includes(el.id)) el.classList.add("panel-message");
 }
 
-function showToast(message, type = "info") {
-    const stack = $("#toastStack");
-    if (!stack || !message) return;
-
-    const toast = document.createElement("div");
-    toast.className = `toast ${type}`.trim();
-    toast.textContent = message;
-    stack.appendChild(toast);
-
-    setTimeout(() => {
-        if (effectiveMotion() === "off") {
-            toast.remove();
-            return;
-        }
-        toast.classList.add("is-leaving");
-        setTimeout(() => toast.remove(), 240);
-    }, 3200);
-}
-
 function showModal(modal, initialFocus, invoker = document.activeElement) {
     if (!modal.classList.contains("is-open")) state.modalInvokers.set(modal, invoker);
     modal.setAttribute("aria-hidden", "false");
     modal.classList.add("is-open");
     const surface = modal.querySelector(".modal-card");
     surface.tabIndex = -1;
-    (initialFocus ?? surface).focus({ preventScroll: true });
+    surface.focus({ preventScroll: true });
     $(".app-shell").inert = true;
+    if (initialFocus) {
+        queueMicrotask(() => {
+            if (modal.classList.contains("is-open") && initialFocus.isConnected) {
+                initialFocus.focus({ preventScroll: true });
+            }
+        });
+    }
 }
 
 function hideModal(modal) {
@@ -401,7 +398,7 @@ function handleModalKeydown(event) {
         return;
     }
     if (event.key !== "Tab") return;
-    const controls = Array.from(modal.querySelectorAll("button, input, select, textarea, a[href]"))
+    const controls = Array.from(modal.querySelectorAll("button, input, select, textarea, a[href], [role=slider][tabindex]"))
         .filter((control) => !control.matches(":disabled") && control.tabIndex >= 0 && control.getClientRects().length);
     if (!controls.length) {
         event.preventDefault();
@@ -426,6 +423,7 @@ function closeDialog(result = null) {
     // different dialog.
     if (modal.classList.contains("is-progress")) state.progressToken += 1;
     modal.classList.remove("is-danger", "is-progress");
+    setGlassConfirm("");
     if (state.dialogResolve) {
         state.dialogResolve(result);
         state.dialogResolve = null;
@@ -435,12 +433,14 @@ function closeDialog(result = null) {
 }
 
 function createDialogField(field) {
-    const wrapper = document.createElement("label");
+    const wrapper = document.createElement("div");
     wrapper.className = "dialog-field";
-    const label = document.createElement("span");
+    const label = document.createElement("label");
     label.textContent = field.label;
     const input = document.createElement(field.type === "textarea" ? "textarea" : "input");
     input.name = field.name;
+    input.id = "dialog-field-" + field.name;
+    label.htmlFor = input.id;
     input.value = field.value || "";
     input.placeholder = field.placeholder || "";
     input.required = Boolean(field.required);
@@ -461,14 +461,16 @@ function openDialog(options = {}) {
     const cancel = $("#dialogCancel");
     if (!modal || !body || !submit || !cancel) return Promise.resolve(null);
 
-    $("#dialogEyebrow").textContent = options.eyebrow || "Action";
+    $("#dialogEyebrow").textContent = "";
     $("#dialogTitle").textContent = options.title || "确认操作";
     $("#dialogText").textContent = options.text || "";
     submit.textContent = options.submitText || "确认";
     cancel.textContent = options.cancelText || "取消";
     submit.className = `primary ${options.danger ? "danger" : ""}`.trim();
     cancel.style.display = options.hideCancel ? "none" : "";
-    submit.style.display = options.hideSubmit ? "none" : "";
+    const slide = options.danger && !options.fields?.length && !options.progress && !options.hideSubmit;
+    setGlassConfirm(slide ? submit.textContent : "");
+    submit.style.display = options.hideSubmit || slide ? "none" : "";
     body.replaceChildren();
     modal.classList.toggle("is-danger", Boolean(options.danger));
     modal.classList.toggle("is-progress", Boolean(options.progress));
@@ -497,9 +499,15 @@ function openDialog(options = {}) {
         body.appendChild(list);
         const meter = document.createElement("div");
         meter.className = "progress-meter";
+        meter.setAttribute("role", "progressbar");
+        meter.setAttribute("aria-label", "任务进度");
+        meter.setAttribute("aria-valuemin", "0");
+        meter.setAttribute("aria-valuemax", "100");
+        meter.setAttribute("aria-valuenow", "0");
         meter.innerHTML = `<span></span>`;
         const summary = document.createElement("div");
         summary.className = "progress-summary";
+        summary.setAttribute("role", "status");
         summary.textContent = "准备执行...";
         body.append(meter, summary);
     } else if (options.fields?.length) {
@@ -527,17 +535,19 @@ function openDialog(options = {}) {
             if (options.progress) return;
             if (options.fields?.length) {
                 const values = {};
-                let valid = true;
+                let firstInvalid;
                 body.querySelectorAll("input, textarea").forEach((input) => {
                     if (input.required && !input.value.trim()) {
                         input.classList.add("is-invalid");
-                        valid = false;
+                        window.PalworldGlassFields?.showError(input, "请填写此项", { focus: !firstInvalid });
+                        firstInvalid ??= input;
                     } else {
                         input.classList.remove("is-invalid");
+                        window.PalworldGlassFields?.clearError(input);
                     }
                     values[input.name] = input.value;
                 });
-                if (!valid) {
+                if (firstInvalid) {
                     showToast("请补全必填内容", "warn");
                     return;
                 }
@@ -576,7 +586,10 @@ function setProgressStep(index, status = "active", message = "") {
     const activeIndex = steps.findIndex((step) => step.classList.contains("is-active"));
     const progress = steps.length ? ((done + (activeIndex >= 0 ? 0.35 : 0)) / steps.length) * 100 : 0;
     const bar = $("#interactionModal .progress-meter span");
-    if (bar) bar.style.width = `${Math.max(5, Math.min(100, progress))}%`;
+    if (bar) {
+        bar.style.width = `${Math.max(5, Math.min(100, progress))}%`;
+        bar.parentElement.setAttribute("aria-valuenow", String(Math.round(progress)));
+    }
     const summary = $("#interactionModal .progress-summary");
     if (summary) summary.textContent = message || (status === "done" ? "步骤完成" : status === "error" ? "步骤失败" : "正在执行...");
 }
@@ -604,7 +617,11 @@ function finishProgressDialog(message, type = "success") {
         summary.textContent = `${resultText} · 耗时 ${elapsed} 秒`;
     }
     const bar = $("#interactionModal .progress-meter span");
-    if (bar && type !== "error") bar.style.width = "100%";
+    if (bar && type === "success") {
+        bar.style.width = "100%";
+        bar.parentElement.setAttribute("aria-valuenow", "100");
+    }
+    if (bar) bar.parentElement.dataset.result = type;
     const body = $("#dialogBody");
     const oldCopy = $("#interactionModal .copy-error-btn");
     if (oldCopy) oldCopy.remove();
@@ -718,7 +735,8 @@ function abortActiveRequest() {
 }
 
 async function api(path, options = {}) {
-    const { timeout = 30000, controller, ...fetchOptions } = options;
+    const { timeout = 30000, controller, feedback, ...fetchOptions } = options;
+    const completeFeedback = beginGlassAction(feedback);
     const activeController = controller || (timeout ? new AbortController() : null);
     let timer = null;
     if (activeController && timeout) {
@@ -739,8 +757,10 @@ async function api(path, options = {}) {
             error.payload = data;
             throw error;
         }
+        completeFeedback?.(data.success !== false);
         return data;
     } catch (error) {
+        completeFeedback?.(false);
         if (error.name === "AbortError") {
             throw new Error("请求已取消或超时");
         }
@@ -862,6 +882,7 @@ function switchTab(tab) {
         panel.classList.toggle("is-active", active);
         panel.classList.toggle("is-entering", active && effectiveMotion() !== "off");
     });
+    if (window.scrollY) window.scrollTo({ top: 0, behavior: "instant" });
 
     if (tab === "config") {
         if (state.configDirty) {
@@ -880,7 +901,16 @@ function switchTab(tab) {
 
 function setStatusBadge(text, status) {
     const badge = $("#statusBadge");
-    if (badge.textContent !== text) badge.textContent = text;
+    if (badge.textContent !== text) {
+        badge.textContent = text;
+        if (effectiveMotion() !== "off") {
+            badge.animate([
+                { opacity: .58, scale: ".94 1.05" },
+                { opacity: 1, scale: "1.035 1" },
+                { opacity: 1, scale: "1 1" },
+            ], { duration: 260, easing: "cubic-bezier(.2,.75,.25,1)" });
+        }
+    }
     badge.className = `status-pill ${status}`;
 }
 
@@ -1209,7 +1239,7 @@ async function serverAction(action) {
     setMessage($("#actionMsg"), "正在执行操作...");
 
     try {
-        const data = await api(`/api/${action}`, { method: "POST" });
+        const data = await api(`/api/${action}`, { method: "POST", feedback: activeButton });
         setMessage($("#actionMsg"), data.message || "操作完成", data.success ? "success" : "error");
         showToast(data.message || "操作完成", data.success ? "success" : "error");
     } catch (error) {
@@ -1497,7 +1527,7 @@ async function checkUpdateNow() {
     if (button) button.classList.add("is-busy");
     setMessage($("#updateMsg"), "正在联网检查 Palworld 更新...");
     try {
-        const data = await api("/api/update/check", { method: "POST" });
+        const data = await api("/api/update/check", { method: "POST", feedback: button });
         renderUpdateStatus(data.status || {});
         showToast(data.message || "检查完成", data.success ? "success" : "error");
     } catch (error) {
@@ -1530,7 +1560,7 @@ async function applyUpdateNow() {
     openProgressDialog("Palworld 后台更新", ["检测版本", "通知玩家", "保存世界", "停止服务", "备份存档", "SteamCMD 更新", "修复权限", "启动服务", "完成"], "更新会在 systemd 后台执行，面板会持续读取进度。");
     const token = state.progressToken;
     try {
-        const data = await api("/api/update/apply", { method: "POST" });
+        const data = await api("/api/update/apply", { method: "POST", feedback: button });
         renderUpdateStatus(data.status || {});
         showToast(data.message || "后台更新已启动", "success");
         pollUpdateProgress(token);
@@ -1710,7 +1740,7 @@ async function checkInstallNow() {
     if (button) button.classList.add("is-busy");
     setMessage($("#installMsg"), "正在检查系统环境和安装状态...");
     try {
-        const data = await api("/api/install/check", { method: "POST" });
+        const data = await api("/api/install/check", { method: "POST", feedback: button });
         renderInstallStatus(data.status || {});
         showToast(data.message || "环境检查完成", data.success ? "success" : "error");
     } catch (error) {
@@ -1751,7 +1781,7 @@ async function startInstallAction(action) {
     const token = state.progressToken;
     try {
         const endpoint = isRepair ? "/api/install/repair" : "/api/install/palworld";
-        const data = await api(endpoint, { method: "POST" });
+        const data = await api(endpoint, { method: "POST", feedback: button });
         renderInstallStatus(data.status || {});
         showToast(data.message || (isRepair ? "修复任务已启动" : "安装任务已启动"), "success");
         pollInstallProgress(token);
@@ -1893,13 +1923,13 @@ function renderMods() {
         toggleButton.className = mod.enabled ? "secondary" : "primary";
         toggleButton.type = "button";
         toggleButton.textContent = mod.enabled ? "禁用" : "启用";
-        toggleButton.addEventListener("click", () => toggleMod(mod));
+        toggleButton.addEventListener("click", () => toggleMod(mod, toggleButton));
 
         const deleteButton = document.createElement("button");
         deleteButton.className = "secondary danger-soft";
         deleteButton.type = "button";
         deleteButton.textContent = "移入废纸篓";
-        deleteButton.addEventListener("click", () => deleteMod(mod));
+        deleteButton.addEventListener("click", () => deleteMod(mod, deleteButton));
         actions.append(toggleButton, deleteButton);
 
         card.append(head, meta, compatibility, notes, actions);
@@ -1982,7 +2012,7 @@ async function uploadMod() {
     setProgressStep(1, "active", "正在上传...");
     setMessage($("#modMsg"), `正在上传 ${file.name}...`);
     try {
-        const data = await api("/api/mods/upload", { method: "POST", body: formData, controller: state.activeAbortController, timeout: 0 });
+        const data = await api("/api/mods/upload", { method: "POST", feedback: "#uploadModBtn", body: formData, controller: state.activeAbortController, timeout: 0 });
         setProgressStep(1, "done", "上传完成");
         setProgressStep(2, "done", `${modTypeLabel(data.mod?.type)} 已导入`);
         setProgressStep(3, "active", "正在刷新列表...");
@@ -2003,7 +2033,7 @@ async function uploadMod() {
     }
 }
 
-async function toggleMod(mod) {
+async function toggleMod(mod, feedback) {
     if (state.modBusy) return;
     const enabling = !mod.enabled;
     const isOfficial = mod.type === "official";
@@ -2023,6 +2053,7 @@ async function toggleMod(mod) {
     try {
         const data = await api(enabling ? "/api/mods/enable" : "/api/mods/disable", {
             method: "POST",
+            feedback,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ mod_id: mod.id, allow_official: isOfficial && enabling }),
         });
@@ -2037,7 +2068,7 @@ async function toggleMod(mod) {
     }
 }
 
-async function deleteMod(mod) {
+async function deleteMod(mod, feedback) {
     if (state.modBusy) return;
     const confirmed = await openDialog({
         eyebrow: "Delete Mod",
@@ -2051,7 +2082,7 @@ async function deleteMod(mod) {
     setModControlsBusy(true);
     setMessage($("#modMsg"), "正在移动 MOD 到废纸篓...");
     try {
-        const data = await api(`/api/mods/${encodeURIComponent(mod.id)}`, { method: "DELETE" });
+        const data = await api(`/api/mods/${encodeURIComponent(mod.id)}`, { method: "DELETE", feedback });
         setMessage($("#modMsg"), data.message || "MOD 已移入废纸篓。", "success");
         showToast(data.message || "MOD 已移入废纸篓", "success");
         await loadMods(false);
@@ -2077,7 +2108,7 @@ async function emptyModTrash() {
     setModControlsBusy(true);
     setMessage($("#modMsg"), "正在清理 MOD 废纸篓...");
     try {
-        const data = await api("/api/mods/empty_trash", { method: "POST" });
+        const data = await api("/api/mods/empty_trash", { method: "POST", feedback: $("#emptyModTrashBtn") });
         setMessage($("#modMsg"), data.message || "MOD 废纸篓已清理。", "success");
         showToast(data.message || "MOD 废纸篓已清理", "success");
         await loadMods(false);
@@ -2104,7 +2135,7 @@ async function applyModsRestart() {
     openProgressDialog("应用 MOD 变更", ["备份当前存档", "重启服务", "等待恢复", "刷新状态"], "如果某个 MOD 不兼容，服务器可能启动失败，请查看实时日志。");
     setProgressStep(0, "active", "正在备份当前存档...");
     try {
-        const data = await api("/api/mods/apply_restart", { method: "POST" });
+        const data = await api("/api/mods/apply_restart", { method: "POST", feedback: $("#applyModsRestartBtn") });
         const backupStep = (data.steps || []).find((step) => step.step === "backup");
         setProgressStep(0, backupStep?.success === false ? "error" : "done", backupStep?.message || "备份步骤完成");
         setProgressStep(1, "done", "重启命令已执行");
@@ -2133,14 +2164,12 @@ async function applyModsRestart() {
 
 function toggleLogAutoRefresh() {
     state.logAutoRefresh = !state.logAutoRefresh;
-    $("#logAutoBtn").textContent = state.logAutoRefresh ? "自动刷新：开" : "自动刷新：关";
-    $("#logAutoBtn").classList.toggle("is-on", state.logAutoRefresh);
+    $("#logAutoBtn").setAttribute("aria-checked", String(state.logAutoRefresh));
 }
 
 function toggleLogAutoScroll() {
     state.logAutoScroll = !state.logAutoScroll;
-    $("#logScrollBtn").textContent = state.logAutoScroll ? "自动滚动：开" : "自动滚动：关";
-    $("#logScrollBtn").classList.toggle("is-on", state.logAutoScroll);
+    $("#logScrollBtn").setAttribute("aria-checked", String(state.logAutoScroll));
     renderLogLines();
 }
 
@@ -2154,11 +2183,12 @@ function setLogLevel(level) {
 
 function renderConfigForm() {
     const container = $("#configSections");
-    container.replaceChildren(...configGroups.map((group) => {
-        const section = document.createElement("section");
+    container.replaceChildren(...configGroups.map((group, index) => {
+        const section = document.createElement("details");
         section.className = "config-group";
+        section.open = index === 0;
 
-        const title = document.createElement("h3");
+        const title = document.createElement("summary");
         title.className = "config-title";
         const icon = document.createElement("span");
         icon.className = "config-icon";
@@ -2172,6 +2202,13 @@ function renderConfigForm() {
         grid.className = "form-grid";
         group.fields.forEach((field) => grid.appendChild(createField(field)));
         section.appendChild(grid);
+        section.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && section.open && !event.defaultPrevented && !event.target.matches("select")) {
+                event.preventDefault();
+                section.open = false;
+                title.focus();
+            }
+        });
         return section;
     }));
 }
@@ -2190,16 +2227,23 @@ function getFieldHint(type, meta) {
     return details.filter(Boolean).join("；");
 }
 
+function readFieldValue(input) {
+    return input.type === "checkbox" ? (input.checked ? "True" : "False") : input.value;
+}
+
 function syncFieldState(input) {
     if (!input || !input.dataset.key) return;
     const field = input.closest(".field");
     if (!field) return;
     const key = input.dataset.key;
     const defaultValue = normalizeSubmitValue(key, configDefaults[key]);
-    const currentValue = normalizeSubmitValue(key, input.value);
+    const currentValue = normalizeSubmitValue(key, readFieldValue(input));
     const range = field.querySelector("input[type='range']");
     const defaultBadge = field.querySelector("[data-default-badge]");
-    if (range && range.value !== input.value) range.value = input.value;
+    if (range) {
+        if (range.value !== input.value) range.value = input.value;
+        window.PalworldGlassFields?.syncRange(range);
+    }
     if (defaultBadge) {
         defaultBadge.textContent = String(currentValue) === String(defaultValue) ? "默认值" : "已自定义";
         defaultBadge.classList.toggle("is-default", String(currentValue) === String(defaultValue));
@@ -2208,6 +2252,8 @@ function syncFieldState(input) {
 
 function updateConfigDirtyState() {
     state.configDirty = getConfigDiff(collectConfig()).length > 0;
+    const message = $("#configMsg");
+    if (message.classList.contains("is-validation")) setMessage(message, "");
 }
 
 function createField([key, label, type, meta]) {
@@ -2246,13 +2292,11 @@ function createField([key, label, type, meta]) {
 
     let input;
     if (type === "bool") {
-        input = document.createElement("select");
-        [["True", "开启"], ["False", "关闭"]].forEach(([value, text]) => {
-            const option = document.createElement("option");
-            option.value = value;
-            option.textContent = text;
-            input.appendChild(option);
-        });
+        input = document.createElement("input");
+        input.type = "checkbox";
+        input.className = "glass-switch";
+        input.setAttribute("role", "switch");
+        input.checked = normalizeSubmitValue(key, configDefaults[key]) === "True";
     } else if (type === "select") {
         input = document.createElement("select");
         meta.forEach(([value, text]) => {
@@ -2275,6 +2319,13 @@ function createField([key, label, type, meta]) {
     input.id = `cfg_${key}`;
     input.dataset.key = key;
     wrapper.appendChild(input);
+    if (type === "bool") {
+        const track = document.createElement("label");
+        track.className = "glass-switch-track";
+        track.htmlFor = input.id;
+        track.setAttribute("aria-hidden", "true");
+        wrapper.appendChild(track);
+    }
     input.addEventListener("input", () => {
         syncFieldState(input);
         updateConfigDirtyState();
@@ -2285,6 +2336,7 @@ function createField([key, label, type, meta]) {
         control.className = "field-slider-row";
         const slider = document.createElement("input");
         slider.type = "range";
+        slider.setAttribute("aria-label", label);
         slider.min = input.min || "0";
         slider.max = input.max || "10";
         slider.step = input.step || "0.1";
@@ -2329,7 +2381,11 @@ async function loadConfig() {
         state.currentConfig = {};
         $$("[data-key]").forEach((input) => {
             const value = settings[input.dataset.key];
-            input.value = stripQuotes(value);
+            if (input.type === "checkbox") {
+                input.checked = normalizeSubmitValue(input.dataset.key, value) === "True";
+            } else {
+                input.value = stripQuotes(value);
+            }
             state.currentConfig[input.dataset.key] = normalizeSubmitValue(input.dataset.key, value);
             syncFieldState(input);
         });
@@ -2343,7 +2399,7 @@ function collectConfig() {
     const config = {};
     $$("[data-key]").forEach((input) => {
         const key = input.dataset.key;
-        config[key] = normalizeSubmitValue(key, input.value);
+        config[key] = normalizeSubmitValue(key, readFieldValue(input));
     });
     return config;
 }
@@ -2440,26 +2496,36 @@ function closeConfigDiffConfirm(result) {
 function validateConfig() {
     const errors = [];
     $$("[data-key]").forEach((input) => {
-        if (input.type !== "number" || input.value.trim() === "") return;
+        if (input.type !== "number") return;
+        window.PalworldGlassFields?.clearError(input);
+        if (input.value.trim() === "") return;
         const value = Number(input.value);
         const min = input.min === "" ? null : Number(input.min);
         const max = input.max === "" ? null : Number(input.max);
         const step = input.step === "" || input.step === "any" ? null : Number(input.step);
-        const label = input.closest(".field")?.querySelector("label")?.textContent || input.dataset.key;
+        const label = input.labels?.[0]?.firstElementChild?.textContent || input.dataset.key;
+        let message = "";
 
         if (!Number.isFinite(value)) {
-            errors.push(`${label} 必须是数字`);
+            message = "必须是数字";
         } else if (min !== null && value < min) {
-            errors.push(`${label} 不能低于 ${min}`);
+            message = `不能低于 ${min}`;
         } else if (max !== null && value > max) {
-            errors.push(`${label} 不能高于 ${max}`);
+            message = `不能高于 ${max}`;
         } else if (step !== null && Number.isFinite(step) && step > 0) {
-            const base = min ?? 0;
-            const steps = (value - base) / step;
+            const steps = (value - (min ?? 0)) / step;
             if (Math.abs(steps - Math.round(steps)) > 1e-9) {
-                errors.push(step === 1 ? `${label} 必须是整数` : `${label} 必须按 ${step} 递增`);
+                message = step === 1 ? "必须是整数" : `必须按 ${step} 递增`;
             }
         }
+
+        if (!message) return;
+        if (!errors.length) {
+            const group = input.closest("details");
+            if (group) group.open = true;
+        }
+        window.PalworldGlassFields?.showError(input, message, { focus: !errors.length });
+        errors.push(`${label} ${message}`);
     });
     return errors;
 }
@@ -2480,7 +2546,9 @@ async function saveConfig(restart) {
 
     const validationErrors = validateConfig();
     if (validationErrors.length) {
-        setMessage($("#configMsg"), validationErrors.slice(0, 3).join("；"), "error");
+        const message = $("#configMsg");
+        setMessage(message, validationErrors.slice(0, 3).join("；"), "error");
+        message.classList.add("is-validation");
         showToast("配置校验未通过", "error");
         saveButton.disabled = false;
         restartButton.disabled = false;
@@ -2526,6 +2594,7 @@ async function saveConfig(restart) {
         const changes = Object.fromEntries(diffs.map((diff) => [diff.key, config[diff.key]]));
         const data = await api(restart ? "/api/config/apply_restart" : "/api/config", {
             method: "POST",
+            feedback: busyButton,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(changes),
         });
@@ -2798,7 +2867,7 @@ function renderSaveSlots() {
         switchButton.textContent = slot.is_active ? "当前存档" : "切换并启动";
         switchButton.disabled = slot.is_active;
         switchButton.dataset.locked = slot.is_active ? "true" : "false";
-        switchButton.addEventListener("click", () => switchSaveSlot(slot.id, slot.name || slot.id));
+        switchButton.addEventListener("click", () => switchSaveSlot(slot.id, slot.name || slot.id, switchButton));
 
         const deleteButton = document.createElement("button");
         deleteButton.className = "save-more-action";
@@ -2806,7 +2875,7 @@ function renderSaveSlots() {
         deleteButton.textContent = "删除";
         deleteButton.disabled = slot.is_active;
         deleteButton.dataset.locked = slot.is_active ? "true" : "false";
-        deleteButton.addEventListener("click", () => deleteSaveSlot(slot.id, slot.name || slot.id));
+        deleteButton.addEventListener("click", () => deleteSaveSlot(slot.id, slot.name || slot.id, deleteButton));
         const more = document.createElement("details");
         more.className = "save-more";
         const summary = document.createElement("summary");
@@ -2833,7 +2902,7 @@ async function backupCurrentSave() {
     setSaveControlsBusy(true);
     setMessage($("#saveMsg"), "正在备份当前存档...");
     try {
-        const data = await api("/api/saves/backup_current", { method: "POST" });
+        const data = await api("/api/saves/backup_current", { method: "POST", feedback: $("#backupCurrentSaveBtn") });
         setMessage($("#saveMsg"), data.message || "当前存档已备份。", "success");
         showToast(data.message || "当前存档已备份", "success");
         await loadSaves(false);
@@ -2865,6 +2934,7 @@ async function createSaveSlot() {
     try {
         const data = await api("/api/saves/create_slot", {
             method: "POST",
+            feedback: "#createSaveSlotBtn",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name: name.trim(), notes }),
         });
@@ -2902,6 +2972,7 @@ async function importSaveSlot() {
     try {
         const data = await api("/api/saves/import_slot", {
             method: "POST",
+            feedback: "#importSaveSlotBtn",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ source_path: sourcePath.trim(), name: name.trim(), notes }),
         });
@@ -2972,6 +3043,7 @@ async function uploadSaveSlot() {
     try {
         const data = await api("/api/saves/upload_slot", {
             method: "POST",
+            feedback: "#uploadSaveSlotBtn",
             body: formData,
             controller: state.activeAbortController,
             timeout: 0,
@@ -3004,7 +3076,7 @@ function renderSwitchSteps(steps = []) {
     }).join("\n");
 }
 
-async function switchSaveSlot(slotId, name) {
+async function switchSaveSlot(slotId, name, feedback) {
     if (state.saveBusy) return;
     const confirmed = await openDialog({
         eyebrow: "Switch Save",
@@ -3022,6 +3094,7 @@ async function switchSaveSlot(slotId, name) {
     try {
         const data = await api("/api/saves/switch", {
             method: "POST",
+            feedback,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ slot_id: slotId }),
         });
@@ -3050,7 +3123,7 @@ async function switchSaveSlot(slotId, name) {
     }
 }
 
-async function deleteSaveSlot(slotId, name) {
+async function deleteSaveSlot(slotId, name, feedback) {
     if (state.saveBusy) return;
     const confirmed = await openDialog({
         eyebrow: "Delete Save",
@@ -3063,7 +3136,7 @@ async function deleteSaveSlot(slotId, name) {
     setSaveControlsBusy(true);
     setMessage($("#saveMsg"), "正在删除存档槽...");
     try {
-        const data = await api(`/api/saves/slots/${encodeURIComponent(slotId)}`, { method: "DELETE" });
+        const data = await api(`/api/saves/slots/${encodeURIComponent(slotId)}`, { method: "DELETE", feedback });
         setMessage($("#saveMsg"), data.message || "存档槽已删除。", "success");
         showToast(data.message || "存档槽已删除", "success");
         await loadSaves(false);
@@ -3094,12 +3167,13 @@ async function sendRcon(event) {
     await executeRconCommand(command);
 }
 
-async function executeRconCommand(command) {
+async function executeRconCommand(command, feedback = "#rconForm button[type=submit]") {
     appendConsoleLine(`> ${command}`, "command");
 
     try {
         const data = await api("/api/rcon", {
             method: "POST",
+            feedback,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ command }),
             timeout: 15000,
@@ -3116,7 +3190,7 @@ async function executeRconCommand(command) {
     }
 }
 
-async function quickRconCommand(command) {
+async function quickRconCommand(command, button) {
     if (command === "Broadcast") {
         const values = await openDialog({
             eyebrow: "Broadcast",
@@ -3135,10 +3209,10 @@ async function quickRconCommand(command) {
             showToast(error, "error");
             return;
         }
-        await executeRconCommand(`Broadcast ${message}`);
+        await executeRconCommand(`Broadcast ${message}`, button);
         return;
     }
-    await executeRconCommand(command);
+    await executeRconCommand(command, button);
 }
 
 function bindEvents() {
@@ -3193,7 +3267,7 @@ function bindEvents() {
     document.addEventListener("keydown", handleModalKeydown);
     $("#rconForm").addEventListener("submit", sendRcon);
     $$(".quick-command").forEach((button) => {
-        button.addEventListener("click", () => quickRconCommand(button.dataset.rconCommand));
+        button.addEventListener("click", () => quickRconCommand(button.dataset.rconCommand, button));
     });
     enhanceTabs();
     $$(".tab-button").forEach((button) => {

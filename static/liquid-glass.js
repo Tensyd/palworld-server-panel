@@ -2,6 +2,9 @@
     const profiles = {
         dock: { strength: 13, rimWidth: 13, curve: 1.65, magnification: .075 },
         lens: { strength: 9, rimWidth: 11, curve: 1.75, magnification: .12 },
+        field: { strength: 5, rimWidth: 5, curve: 1.65, magnification: .09 },
+        control: { strength: 7, rimWidth: 9, curve: 1.75, magnification: .08 },
+        toast: { strength: 11, rimWidth: 14, curve: 2, magnification: .035 },
         dialog: { strength: 19, rimWidth: 22, curve: 2.2, magnification: .026 },
     };
     const namespace = "http://www.w3.org/2000/svg";
@@ -167,19 +170,27 @@
         }
     }
 
-    const entries = new Map();
+    let filterSequence = 0;
+    const entries = new WeakMap();
     const sizes = new ResizeObserver((changes) => {
-        for (const { target } of changes) measure(entries.get(target));
+        for (const { target } of changes) {
+            const entry = entries.get(target);
+            if (entry) measure(entry);
+        }
     });
-    targets.forEach((target, index) => {
-        const name = target.dataset.liquidGlass;
-        if (!Object.hasOwn(profiles, name) || (name !== "dock" && !nativeBackdrop)) return;
-        const entry = makeFilter(target, name, index);
+
+    function enhance(target, name) {
+        if (!(target instanceof HTMLElement) || !Object.hasOwn(profiles, name)) return;
+        if (name !== "dock" && !nativeBackdrop) return;
+        if (entries.has(target)) return entries.get(target).dispose;
+
+        const entry = makeFilter(target, name, filterSequence++);
         entries.set(target, entry);
+        let position;
         if (name === "dock") {
             const hero = target.closest(".hero-panel");
             if (hero) {
-                const position = new ResizeObserver(() => alignScene(target, hero));
+                position = new ResizeObserver(() => alignScene(target, hero));
                 position.observe(hero);
                 position.observe(target);
                 const content = hero.querySelector(".hero-content");
@@ -189,5 +200,20 @@
         }
         sizes.observe(target);
         measure(entry);
-    });
+        entry.dispose = () => {
+            if (entries.get(target) !== entry) return;
+            clearTimeout(entry.timer);
+            position?.disconnect();
+            sizes.unobserve(target);
+            entries.delete(target);
+            entry.filter.remove();
+            delete target.dataset.glassReady;
+            target.style.removeProperty("--liquid-refraction");
+        };
+        return entry.dispose;
+    }
+
+    window.PalworldLiquidGlass = Object.freeze({ enhance });
+    targets.forEach(target => enhance(target, target.dataset.liquidGlass));
+    document.dispatchEvent(new Event("palworld:glass-ready"));
 })();
