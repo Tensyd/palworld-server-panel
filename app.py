@@ -1672,8 +1672,14 @@ def ensure_mod_dirs() -> None:
     (MOD_LIBRARY_ROOT / "imports").mkdir(parents=True, exist_ok=True)
     (MOD_LIBRARY_ROOT / "metadata").mkdir(parents=True, exist_ok=True)
     (MOD_LIBRARY_ROOT / "trash").mkdir(parents=True, exist_ok=True)
-    MOD_PAK_DIR.mkdir(parents=True, exist_ok=True)
-    OFFICIAL_MOD_WORKSHOP_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def ensure_mod_game_dir(directory: Path) -> None:
+    # SteamCMD runs as the game user. A panel request must not create its
+    # install tree as root while the dedicated server is still being installed.
+    if using_docker_backend() and not (PALWORLD_DIR / "PalServer.sh").is_file():
+        raise ValueError("请等待 Palworld 安装完成后再管理 MOD")
+    directory.mkdir(parents=True, exist_ok=True)
 
 
 def mod_metadata_path(mod_id: str) -> Path:
@@ -1818,7 +1824,6 @@ def unique_file_infos(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def list_mods() -> list[dict[str, Any]]:
-    ensure_mod_dirs()
     mods: dict[str, dict[str, Any]] = {}
 
     for meta_file in (MOD_LIBRARY_ROOT / "metadata").glob("*.json"):
@@ -1912,6 +1917,7 @@ def install_pak_files(files: list[Path], name: str = "", notes: str = "") -> dic
     installed = []
     primary = pak_files[0]
     mod_id = normalize_mod_id(primary.stem)
+    ensure_mod_game_dir(MOD_PAK_DIR)
     for path in files:
         if path.suffix.lower() not in {".pak", ".sig"}:
             continue
@@ -1946,6 +1952,7 @@ def install_official_mod(source_root: Path, name: str = "", notes: str = "") -> 
     target = OFFICIAL_MOD_WORKSHOP_DIR / mod_id
     if target.exists():
         raise ValueError(f"官方 MOD 已存在：{mod_id}")
+    ensure_mod_game_dir(OFFICIAL_MOD_WORKSHOP_DIR)
     shutil.copytree(info_path.parent, target, symlinks=False)
     meta = {
         "id": mod_id,
@@ -2007,6 +2014,7 @@ def upload_mod(file_storage, name: str = "", notes: str = "") -> dict[str, Any]:
         else:
             if upload_path.stat().st_size <= 0:
                 raise ValueError("MOD 文件不能为空")
+            ensure_mod_game_dir(MOD_PAK_DIR)
             target = MOD_PAK_DIR / filename
             if target.exists():
                 raise ValueError(f"MOD 文件已存在：{target.name}")
@@ -2055,6 +2063,7 @@ def set_mod_enabled(mod_id: str, enabled: bool, allow_official: bool = False) ->
             raise ValueError("官方服务端 MOD 在当前 Linux/Docker 后端存在兼容风险，请确认风险后再启用")
         active = read_active_official_mods()
         if enabled:
+            ensure_mod_game_dir(PAL_MOD_SETTINGS.parent)
             active.add(package_name)
         else:
             active.discard(package_name)
@@ -2066,6 +2075,8 @@ def set_mod_enabled(mod_id: str, enabled: bool, allow_official: bool = False) ->
 
     source_root = MOD_LIBRARY_ROOT / "disabled" if enabled else MOD_PAK_DIR
     target_root = MOD_PAK_DIR if enabled else MOD_LIBRARY_ROOT / "disabled"
+    if enabled:
+        ensure_mod_game_dir(target_root)
     moved = []
     for path in discover_mod_files(mod_id, not enabled):
         target = target_root / path.name

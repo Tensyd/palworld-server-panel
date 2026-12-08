@@ -129,6 +129,24 @@ class ConfigAndStatusTests(unittest.TestCase):
             self.assertEqual(result["id"], "test")
             self.assertEqual(list(imports.iterdir()), [])
 
+    def test_mod_status_does_not_create_game_directories_during_install(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            game = root / "palworld"
+            paks = game / "Pal" / "Content" / "Paks"
+            with (
+                patch.object(app, "PALWORLD_DIR", game),
+                patch.object(app, "MOD_LIBRARY_ROOT", root / "library"),
+                patch.object(app, "MOD_PAK_DIR", paks / "~mods"),
+                patch.object(app, "PAL_MOD_SETTINGS", paks / "Mods" / "PalModSettings.ini"),
+                patch.object(app, "OFFICIAL_MOD_WORKSHOP_DIR", paks / "Mods" / "Workshop"),
+                patch.object(app, "using_docker_backend", return_value=True),
+            ):
+                self.assertEqual(app.get_mod_status()["mods_count"], 0)
+                with self.assertRaises(ValueError):
+                    app.ensure_mod_game_dir(app.MOD_PAK_DIR)
+                self.assertFalse(game.exists())
+
     def test_successful_mod_upload_cleans_staging(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
