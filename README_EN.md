@@ -20,7 +20,7 @@ A modern web panel for managing a Palworld Dedicated Server. It focuses on **aut
 - **Save management**: Create backups, import ZIP archives, create worlds, switch save slots, and delete saves.
 - **Experimental mod support**: Since 2.0, upload `.pak`, `.sig`, and `.zip` files; enable or disable mods; move them to trash; empty trash; and apply changes with a restart. Empty files, scripts, and high-risk archive contents are rejected.
 - **Visual configuration**: Edit `PalWorldSettings.ini` through a form, review changes before saving, and follow the save-and-restart progress.
-- **Liquid glass interface** with translucent cards, a sliding tab highlight, and adjustable motion. The layout adapts to desktop and mobile and supports light, dark, and system themes.
+- **Liquid glass interface** with refracting controls, a sliding tab highlight, and adjustable motion. The layout adapts to desktop and mobile and supports light, dark, and system themes.
 - **Complete operations view**: Server status, online players, logs, configuration, RCON, saves, updates, audit history, and host monitoring are available on one page.
 - **Auditable operations**: Administrative actions are written to an audit log.
 - **Easy to maintain**: No npm, Vite, or Tailwind build is required. The application uses Flask with native CSS and JavaScript.

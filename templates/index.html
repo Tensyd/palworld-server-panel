@@ -6,6 +6,7 @@
     <title>Palworld 服务器管理面板</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='app.css', v=app_version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='panels.css', v=app_version) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='liquid-glass.css', v=app_version) }}">
 </head>
 <body>
     <div class="app-shell">
@@ -44,7 +45,7 @@
         </header>
 
         <nav class="tabs" aria-label="面板导航">
-            <span class="tab-indicator" aria-hidden="true"></span>
+            <span class="tab-indicator" data-liquid-glass="lens" aria-hidden="true"></span>
             <button class="tab-button is-active" type="button" data-tab="dashboard">仪表盘</button>
             <button class="tab-button" type="button" data-tab="players">在线玩家</button>
             <button class="tab-button" type="button" data-tab="log">实时日志</button>
@@ -73,12 +74,15 @@
                             </div>
                             <p id="serverUptime" class="small muted">-</p>
                         </div>
-                        <div class="hero-actions" role="group" aria-label="服务器控制">
-                            <button class="primary success" type="button" data-action="start"><span class="action-icon" aria-hidden="true"></span>启动</button>
-                            <button class="primary warning" type="button" data-action="restart"><span class="action-icon" aria-hidden="true"></span>重启</button>
-                            <button class="primary danger" type="button" data-action="stop"><span class="action-icon" aria-hidden="true"></span>停止</button>
-                        </div>
                         <div id="actionMsg" class="message" role="status"></div>
+                    </div>
+                    <div class="hero-actions" data-liquid-glass="dock" role="group" aria-label="服务器控制">
+                        <span class="liquid-window" aria-hidden="true">
+                            <span class="liquid-sample"><span class="liquid-scene"></span></span>
+                        </span>
+                        <button class="primary success" type="button" data-action="start"><span class="action-icon" aria-hidden="true"></span>启动</button>
+                        <button class="primary warning" type="button" data-action="restart"><span class="action-icon" aria-hidden="true"></span>重启</button>
+                        <button class="primary danger" type="button" data-action="stop"><span class="action-icon" aria-hidden="true"></span>停止</button>
                     </div>
                 </div>
 
@@ -417,7 +421,7 @@
     </div>
 
     <div id="configConfirmModal" class="modal-backdrop" aria-hidden="true">
-        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="configConfirmTitle">
+        <div class="modal-card" role="dialog" data-liquid-glass="dialog" aria-modal="true" aria-labelledby="configConfirmTitle">
             <div class="modal-header">
                 <div>
                     <h2 id="configConfirmTitle">确认保存配置</h2>
@@ -434,7 +438,7 @@
     </div>
 
     <div id="interactionModal" class="modal-backdrop" aria-hidden="true">
-        <div class="modal-card interaction-card" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+        <div class="modal-card interaction-card" role="dialog" data-liquid-glass="dialog" aria-modal="true" aria-labelledby="dialogTitle">
             <div class="modal-header">
                 <div>
                     <p id="dialogEyebrow" class="eyebrow"></p>
@@ -454,5 +458,6 @@
     <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 
     <script src="{{ url_for('static', filename='app.js', v=app_version) }}"></script>
+    <script src="{{ url_for('static', filename='liquid-glass.js', v=app_version) }}"></script>
 </body>
 </html>

@@ -1,0 +1,262 @@
+/* Clear optical surfaces. Readable matte sections are defined in app.css and panels.css. */
+
+:root {
+    --track-veil: #eef4f6c9;
+    --track-rim: #314c631c;
+    --clear-lens: linear-gradient(158deg, #ffffff81, #f2f8fc32 44%, #d9edfd65);
+    --optical-rim: inset 0 1px 1px #fffdf5, inset 0 -1px 2px #15364e72,
+        inset 2px 0 3px #fff9, inset -2px 0 3px #fff9,
+        inset 0 0 0 1px #effbffb5;
+    --dock-tint: linear-gradient(155deg, #d8f3ff60, #17394e64 35%, #112838aa 80%, #88a5b957);
+    --dialog-scrim: #0d142352;
+    --dialog-face: #f4f8fbe8;
+    --dialog-edge: #e6f3fb8a;
+}
+
+body[data-theme="dark"] {
+    --track-veil: #17212cc4;
+    --track-rim: #d8ecff36;
+    --clear-lens: linear-gradient(158deg, #aac9f363, #3157752b 44%, #8aaee854);
+    --optical-rim: inset 0 1px 1px #e7f3ffed, inset 0 -1px 2px #071a2aaa,
+        inset 2px 0 3px #c8ecff5e, inset -2px 0 3px #c8ecff5e,
+        inset 0 0 0 1px #ceeaff71;
+    --dialog-scrim: #0009;
+    --dialog-face: #202b36ee;
+    --dialog-edge: #40566ba3;
+}
+
+html {
+    scroll-padding-block-start: 5rem;
+}
+
+.tabs {
+    position: sticky;
+    inset-block-start: .5rem;
+    z-index: 4;
+    background-image:
+        linear-gradient(transparent calc(69% - 1px), var(--track-rim) 69%, transparent calc(69% + 1.5px)),
+        linear-gradient(var(--track-veil), var(--track-veil)),
+        url("server-landscape.webp");
+    background-size: cover;
+    background-position: center, center, center 43%;
+}
+
+.tab-indicator {
+    border-radius: 999px;
+}
+
+html[data-glass-backdrop=native] .tab-indicator[data-glass-ready] {
+    background: var(--clear-lens);
+    box-shadow: var(--optical-rim), 0 4px 8px #102c4833;
+    backdrop-filter: var(--liquid-refraction) saturate(1.17);
+}
+
+html[data-glass-backdrop=native] .tab-indicator[data-glass-ready]::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    border-radius: inherit;
+    background: radial-gradient(ellipse at 20% 0, #fff9, transparent 50%),
+        radial-gradient(ellipse at 85% 100%, #d6efff68, transparent 44%);
+    pointer-events: none;
+}
+
+.hero-panel {
+    align-items: center;
+    justify-content: space-between;
+    gap: clamp(1rem, 3vw, 3rem);
+    --hero-visual: var(--hero-frost), url("server-landscape.webp");
+    --hero-position: center 53%;
+    background-image: var(--hero-visual);
+    background-position: var(--hero-position);
+}
+
+.hero-content {
+    flex: 1 1 auto;
+}
+
+.hero-actions {
+    position: relative;
+    isolation: isolate;
+    align-self: flex-end;
+    flex: 0 0 auto;
+    justify-content: center;
+    gap: 4px;
+    padding: 6px;
+    border: 0;
+    color: #eff8fd;
+    background: linear-gradient(154deg, #577c9bc9, #17344be5 42%, #122c43ef);
+    box-shadow: var(--optical-rim), 0 6px 20px #10263760;
+}
+
+.hero-actions[data-glass-ready] {
+    background: transparent;
+    backdrop-filter: none;
+}
+
+.liquid-window {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    display: none;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+}
+
+.hero-actions[data-glass-ready] .liquid-window {
+    display: block;
+}
+
+.liquid-window::after,
+.liquid-sample,
+.liquid-scene {
+    position: absolute;
+    display: block;
+}
+
+.liquid-window::after,
+.liquid-sample {
+    inset: 0;
+}
+
+.liquid-window::after {
+    content: "";
+    background: var(--dock-tint);
+    border-radius: inherit;
+    box-shadow: var(--optical-rim);
+}
+
+.liquid-sample {
+    overflow: hidden;
+    filter: var(--liquid-refraction);
+}
+
+.liquid-scene {
+    inline-size: var(--glass-scene-width);
+    block-size: var(--glass-scene-height);
+    left: var(--glass-scene-left);
+    top: var(--glass-scene-top);
+    background-color: var(--hero-base);
+    background-image: var(--hero-visual);
+    background-size: cover;
+    background-position: var(--hero-position);
+}
+
+.hero-actions .primary {
+    --button-ink: #f4faff;
+    --button-material: #1939517a;
+    min-inline-size: 5.2rem;
+    min-block-size: 46px;
+    padding-inline: .85rem;
+    color: var(--button-ink);
+    text-shadow: 0 1px 3px #081b2d, 0 0 8px #0d2137e0;
+}
+
+.hero-actions [data-action="restart"] {
+    --button-ink: #ffe4b5;
+}
+
+.hero-actions [data-action="stop"] {
+    --button-ink: #ffd0d8;
+}
+
+.hero-actions .primary:disabled {
+    opacity: .62;
+}
+
+.hero-actions .primary + .primary::before {
+    background: #f5faff51;
+}
+
+.modal-backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+.modal-backdrop.is-open,
+body[data-theme="dark"] .modal-backdrop.is-open {
+    background: transparent;
+    animation: none;
+}
+
+.modal-backdrop.is-open::before {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: var(--dialog-scrim);
+    animation: glass-dim var(--motion-time) ease backwards;
+    pointer-events: none;
+}
+
+.modal-card {
+    position: relative;
+}
+
+html[data-glass-backdrop=native] .modal-card[data-glass-ready] {
+    background: linear-gradient(180deg, var(--dialog-edge), var(--dialog-face) 22px,
+        var(--dialog-face) calc(100% - 22px), var(--dialog-edge));
+    backdrop-filter: var(--liquid-refraction) blur(2.5px);
+    box-shadow: var(--optical-rim), 0 22px 70px #0a0f193d;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    body[data-motion="luxe"] .hero-actions {
+        transition: scale var(--motion-time) var(--ease-glass);
+    }
+
+    body[data-motion="luxe"] .hero-actions:has(.primary:active:enabled) {
+        scale: 1.035 1.07;
+    }
+}
+
+@media (max-width: 920px) {
+    .hero-panel {
+        --hero-position: 64% center;
+    }
+}
+
+@media (max-width: 700px) {
+    .hero-panel {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 1rem;
+        --hero-visual:
+            linear-gradient(180deg, var(--hero-base) 3%, color-mix(in srgb, var(--hero-base) 87%, transparent) 40%,
+                color-mix(in srgb, var(--hero-base) 66%, transparent) 64%, transparent 94%),
+            url("server-landscape.webp");
+        --hero-position: 67% center;
+    }
+
+    .hero-content {
+        max-inline-size: 100%;
+    }
+
+    .hero-actions {
+        align-self: flex-start;
+        max-inline-size: 100%;
+    }
+
+    .hero-actions .primary {
+        min-inline-size: 0;
+        padding-inline: clamp(.65rem, 3vw, .95rem);
+    }
+}
+
+@media (forced-colors: active) {
+    .tabs {
+        background-image: none;
+    }
+
+    .liquid-window {
+        visibility: hidden;
+    }
+
+    .hero-actions {
+        outline: 1px solid ButtonText;
+    }
+
+    .hero-actions .primary {
+        color: ButtonText;
+    }
+}
