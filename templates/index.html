@@ -311,13 +311,27 @@
                         <input id="rconInput" aria-label="RCON 命令" autocomplete="off" placeholder="ShowPlayers / Info / Broadcast 消息">
                         <button class="primary" type="submit" data-glass-action>发送</button>
                     </form>
-                    <div class="quick-command-row" aria-label="RCON 快捷命令">
-                        <button class="quick-command" type="button" data-glass-action data-rcon-command="Info">Info</button>
-                        <button class="quick-command" type="button" data-glass-action data-rcon-command="ShowPlayers">ShowPlayers</button>
-                        <button class="quick-command" type="button" data-glass-action data-rcon-command="Save">Save</button>
-                        <button class="quick-command" type="button" data-glass-action data-rcon-command="Broadcast">Broadcast</button>
+                    <div class="quick-command-groups">
+                        <div class="quick-command-group">
+                            <h3 id="rconCommonCommands">常用指令</h3>
+                            <div class="quick-command-row" role="group" aria-labelledby="rconCommonCommands">
+                                <button class="quick-command" type="button" data-glass-action data-rcon-command="Info">服务器信息 <small lang="en">Info</small></button>
+                                <button class="quick-command" type="button" data-glass-action data-rcon-command="ShowPlayers">在线玩家 <small lang="en">ShowPlayers</small></button>
+                                <button class="quick-command" type="button" data-glass-action data-rcon-command="Save">保存世界 <small lang="en">Save</small></button>
+                                <button class="quick-command" type="button" data-glass-action data-rcon-command="Broadcast" aria-haspopup="dialog">发送广播 <small lang="en">Broadcast</small></button>
+                            </div>
+                        </div>
+                        <div class="quick-command-group">
+                            <h3 id="rconAdminCommands">服务器管理</h3>
+                            <div class="quick-command-row" role="group" aria-labelledby="rconAdminCommands">
+                                <button class="quick-command" type="button" data-glass-action data-rcon-command="KickPlayer" aria-haspopup="dialog">踢出玩家 <small lang="en">KickPlayer</small></button>
+                                <button class="quick-command" type="button" data-glass-action data-rcon-command="BanPlayer" aria-haspopup="dialog">封禁玩家 <small lang="en">BanPlayer</small></button>
+                                <button class="quick-command" type="button" data-glass-action data-rcon-command="UnBanPlayer" aria-haspopup="dialog">解除封禁 <small lang="en">UnBanPlayer</small></button>
+                                <button class="quick-command" type="button" data-glass-action data-rcon-command="Shutdown" aria-haspopup="dialog">定时关服 <small lang="en">Shutdown</small></button>
+                            </div>
+                        </div>
                     </div>
-                    <div id="rconOutput" tabindex="0" role="region" aria-label="RCON 输出" class="console-output">等待命令...</div>
+                    <div id="rconOutput" tabindex="0" role="log" aria-label="RCON 输出" aria-relevant="additions" class="console-output">等待命令...</div>
                 </div>
             </section>
 

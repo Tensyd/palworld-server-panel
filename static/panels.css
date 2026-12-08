@@ -176,18 +176,45 @@
     margin-block-end: .65rem;
 }
 
+.quick-command-groups {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .8rem 1rem;
+    margin-block-end: .9rem;
+}
+
+.quick-command-group {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+}
+
+.quick-command-group h3 {
+    margin-block-end: .35rem;
+    color: var(--muted);
+    font-size: .8125rem;
+}
+
 .quick-command-row {
     display: flex;
     flex-wrap: wrap;
     gap: .45rem;
-    margin-block-end: .9rem;
 }
 
 .quick-command {
-    font-family: var(--font-mono);
+    min-block-size: 2.75rem;
+    color: var(--text);
+    text-align: start;
+}
+
+.quick-command small {
+    display: block;
+    margin-block-start: .2rem;
+    color: var(--muted);
+    font: .6875rem/1.2 var(--font-mono);
 }
 
 .console-line {
+    display: block;
     inline-size: fit-content;
     max-inline-size: 100%;
     margin-block-end: .65rem;
@@ -1032,6 +1059,16 @@ body[data-theme="dark"] .modal-backdrop {
     .audit-filters {
         max-inline-size: 100%;
         border-radius: 1.25rem;
+    }
+
+    .quick-command-groups {
+        display: grid;
+    }
+
+    .quick-command-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        min-inline-size: 100%;
     }
 
     .log-box,

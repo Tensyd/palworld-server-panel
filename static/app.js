@@ -445,10 +445,14 @@ function createDialogField(field) {
     input.placeholder = field.placeholder || "";
     input.required = Boolean(field.required);
     if (field.type && field.type !== "textarea") input.type = field.type;
+    if (field.pattern) input.pattern = field.pattern;
+    if (field.inputMode) input.inputMode = field.inputMode;
     wrapper.append(label, input);
     if (field.hint) {
         const hint = document.createElement("small");
+        hint.id = input.id + "-hint";
         hint.textContent = field.hint;
+        input.setAttribute("aria-describedby", hint.id);
         wrapper.appendChild(hint);
     }
     return wrapper;
@@ -471,7 +475,11 @@ function openDialog(options = {}) {
     const slide = options.danger && !options.fields?.length && !options.progress && !options.hideSubmit;
     setGlassConfirm(slide ? submit.textContent : "");
     submit.style.display = options.hideSubmit || slide ? "none" : "";
+    submit.removeAttribute("form");
+    submit.type = "button";
+    submit.onclick = null;
     body.replaceChildren();
+    let form;
     modal.classList.toggle("is-danger", Boolean(options.danger));
     modal.classList.toggle("is-progress", Boolean(options.progress));
 
@@ -511,14 +519,14 @@ function openDialog(options = {}) {
         summary.textContent = "准备执行...";
         body.append(meter, summary);
     } else if (options.fields?.length) {
-        const form = document.createElement("form");
+        form = document.createElement("form");
+        form.id = "interactionDialogForm";
         form.className = "dialog-form";
-        form.addEventListener("submit", (event) => {
-            event.preventDefault();
-            submit.click();
-        });
+        form.noValidate = true;
         form.append(...options.fields.map(createDialogField));
         body.appendChild(form);
+        submit.setAttribute("form", form.id);
+        submit.type = "submit";
     } else if (options.details) {
         const details = document.createElement("div");
         details.className = "dialog-details";
@@ -531,15 +539,19 @@ function openDialog(options = {}) {
 
     return new Promise((resolve) => {
         state.dialogResolve = resolve;
-        submit.onclick = () => {
+        const submitDialog = () => {
             if (options.progress) return;
-            if (options.fields?.length) {
+            if (form) {
                 const values = {};
                 let firstInvalid;
-                body.querySelectorAll("input, textarea").forEach((input) => {
-                    if (input.required && !input.value.trim()) {
+                options.fields.forEach((field) => {
+                    const input = form.elements.namedItem(field.name);
+                    let error = "";
+                    if (input.required && !input.value.trim()) error = "请填写此项";
+                    else if (input.validity.patternMismatch) error = field.hint || input.validationMessage;
+                    if (error) {
                         input.classList.add("is-invalid");
-                        window.PalworldGlassFields?.showError(input, "请填写此项", { focus: !firstInvalid });
+                        window.PalworldGlassFields?.showError(input, error, { focus: !firstInvalid });
                         firstInvalid ??= input;
                     } else {
                         input.classList.remove("is-invalid");
@@ -548,7 +560,7 @@ function openDialog(options = {}) {
                     values[input.name] = input.value;
                 });
                 if (firstInvalid) {
-                    showToast("请补全必填内容", "warn");
+                    showToast("请检查标记的内容", "warn");
                     return;
                 }
                 closeDialog(values);
@@ -556,6 +568,14 @@ function openDialog(options = {}) {
             }
             closeDialog(true);
         };
+        if (form) {
+            form.addEventListener("submit", (event) => {
+                event.preventDefault();
+                submitDialog();
+            });
+        } else {
+            submit.onclick = submitDialog;
+        }
         cancel.onclick = () => {
             if (options.progress && typeof options.onCancel === "function") {
                 options.onCancel();
@@ -3190,29 +3210,74 @@ async function executeRconCommand(command, feedback = "#rconForm button[type=sub
     }
 }
 
+const rconMessageField = {
+    name: "message",
+    label: "消息内容",
+    placeholder: "Maintenance_in_5_minutes",
+    pattern: "[\\x20-\\x7E]*",
+    hint: "请使用英文、数字和 ASCII 符号。多个单词可用下划线连接。",
+};
+
+const rconPlayerField = {
+    name: "playerId",
+    label: "玩家 ID",
+    required: true,
+    placeholder: "steam_76561198012345678",
+    pattern: " *(?:[0-9]{17}|[A-Za-z0-9]+_[A-Za-z0-9_\\-]+) *",
+    hint: "请输入 ShowPlayers 返回的 17 位 SteamID，或带平台前缀的玩家 ID。",
+};
+
+const rconShortcutDialogs = {
+    Broadcast: {
+        title: "发送广播",
+        text: "向当前在线的玩家发送公告。",
+        submitText: "发送广播",
+        fields: [{ ...rconMessageField, required: true }],
+    },
+    KickPlayer: {
+        title: "踢出玩家",
+        text: "断开该玩家的当前连接，玩家可以重新加入。",
+        submitText: "确认踢出",
+        danger: true,
+        fields: [rconPlayerField],
+    },
+    BanPlayer: {
+        title: "封禁玩家",
+        text: "断开该玩家的连接，并禁止再次加入此服务器。",
+        submitText: "确认封禁",
+        danger: true,
+        fields: [rconPlayerField],
+    },
+    UnBanPlayer: {
+        title: "解除封禁",
+        text: "允许该玩家再次加入此服务器。",
+        submitText: "解除封禁",
+        fields: [rconPlayerField],
+    },
+    Shutdown: {
+        title: "定时关服",
+        text: "倒计时结束后游戏进程会退出。启用了自动重启的容器随后会重新启动。",
+        submitText: "确认定时关服",
+        danger: true,
+        fields: [
+            { name: "seconds", label: "倒计时（秒）", value: "60", required: true, inputMode: "numeric",
+                pattern: "[0-9]+", hint: "请输入整数秒数，0 表示立即关服。" },
+            { ...rconMessageField, label: "关服公告（可选）", placeholder: "Server is shutting down" },
+        ],
+    },
+};
+
 async function quickRconCommand(command, button) {
-    if (command === "Broadcast") {
-        const values = await openDialog({
-            eyebrow: "Broadcast",
-            title: "广播消息",
-            text: "向当前服务器内玩家发送一条公告。",
-            submitText: "发送广播",
-            fields: [
-                { name: "message", label: "广播内容", required: true, placeholder: "服务器将在 5 分钟后重启" },
-            ],
-        });
-        if (!values) return;
-        const message = values.message.trim();
-        if (/[^\x20-\x7E]/.test(message)) {
-            const error = "Palworld RCON 广播仅可靠支持英文/ASCII 字符；中文或表情会被游戏端错误解析。";
-            appendConsoleLine(`Error: ${error}`, "error");
-            showToast(error, "error");
-            return;
-        }
-        await executeRconCommand(`Broadcast ${message}`, button);
+    const dialog = rconShortcutDialogs[command];
+    if (!dialog) {
+        await executeRconCommand(command, button);
         return;
     }
-    await executeRconCommand(command, button);
+    const values = await openDialog(dialog);
+    if (!values) return;
+    const args = dialog.fields.map(({ name }) => values[name].trim()).filter(Boolean);
+    if (values.playerId && /^[0-9]{17}$/.test(args[0])) args[0] = "steam_" + args[0];
+    await executeRconCommand([command, ...args].join(" "), button);
 }
 
 function bindEvents() {
