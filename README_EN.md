@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED.svg)](docs/DOCKER.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](requirements.txt)
-[![Release](https://img.shields.io/badge/release-v2.0.1-blue.svg)](docs/releases/v2.0.1.md)
+[![Release](https://img.shields.io/badge/release-v3.0.0-blue.svg)](docs/releases/v3.0.0.md)
 
 A modern web panel for managing a Palworld Dedicated Server. It focuses on **automation, low-maintenance operations, and a liquid glass interface**. Features include one-command Docker Compose deployment, an installation wizard, save management, visual configuration, RCON, logs, host monitoring, manual updates, audit history, and PAK mod management. It is designed for personal servers, friends-only servers, and private-network administration.
 
@@ -232,6 +232,7 @@ If you intend to expose the panel to the public internet, add authentication and
 - [FAQ](docs/FAQ.md)
 - [Security](docs/SECURITY.md)
 - [Roadmap](ROADMAP.md)
+- [v3.0.0 release notes](docs/releases/v3.0.0.md)
 - [v2.0.1 release notes](docs/releases/v2.0.1.md)
 - [v2.0.0 release notes](docs/releases/v2.0.0.md)
 - [v0.1.0-beta release notes](docs/releases/v0.1.0-beta.md)
@@ -239,7 +240,7 @@ If you intend to expose the panel to the public internet, add authentication and
 ## Project Status
 
 - The systemd deployment has been validated on a real server.
-- Docker Compose is the recommended deployment method; the current release is v2.0.1. On first deployment or after an upgrade, monitor the `palworld` container logs until the server download and startup complete.
+- Docker Compose is the recommended deployment method; the current release is v3.0.0. On first deployment or after an upgrade, monitor the `palworld` container logs until the server download and startup complete.
 - The Linux server can deploy compatible PAK mods. The panel extracts PAKs from eligible Workshop packages that declare server PAK rules with no dependencies. Other compatible uploads can be kept in the library as archives. Check the mod author's supported game versions and client requirements before deploying. [Mod management guide](docs/MODS.md)
 - The panel does not include authentication and is intended for personal use, private networks, Tailscale, ZeroTier, or trusted reverse proxies.
 - Issues covering Docker deployment, systemd installation, save management, configuration, and UI behavior are welcome.

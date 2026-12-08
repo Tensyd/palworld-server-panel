@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED.svg)](docs/DOCKER.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](requirements.txt)
-[![Release](https://img.shields.io/badge/release-v2.0.1-blue.svg)](docs/releases/v2.0.1.md)
+[![Release](https://img.shields.io/badge/release-v3.0.0-blue.svg)](docs/releases/v3.0.0.md)
 
 一个面向 Palworld Dedicated Server 的现代 Web 管理面板。主打 **自动化、省心运维、液态玻璃界面**。支持 Docker Compose 一键部署、服务器安装向导、存档管理、配置编辑、RCON、日志、机器状态、手动更新、操作审计和 PAK MOD 管理，适合个人服务器、朋友服和内网运维。
 
@@ -232,6 +232,7 @@ journalctl -u palworld.service -f
 - [常见问题](docs/FAQ.md)
 - [安全说明](docs/SECURITY.md)
 - [Roadmap](ROADMAP.md)
+- [v3.0.0 发布说明](docs/releases/v3.0.0.md)
 - [v2.0.1 发布说明](docs/releases/v2.0.1.md)
 - [v2.0.0 发布说明](docs/releases/v2.0.0.md)
 - [v0.1.0-beta 发布说明](docs/releases/v0.1.0-beta.md)
@@ -239,7 +240,7 @@ journalctl -u palworld.service -f
 ## 版本状态
 
 - systemd 模式已在真实服务器验证。
-- Docker Compose 是推荐部署方式，当前版本为 v2.0.1，建议首次部署或升级后先观察 `palworld` 容器日志，确认服务端下载和启动完成。
+- Docker Compose 是推荐部署方式，当前版本为 v3.0.0，建议首次部署或升级后先观察 `palworld` 容器日志，确认服务端下载和启动完成。
 - Linux 服务端可部署兼容的 PAK。具备独立服务端 PAK 规则的 Workshop 包可提取部署，其余按兼容性归档。使用前请核对 MOD 的适配版本与客户端要求。[MOD 管理指南](docs/MODS.md)
 - 面板默认不包含登录系统，适合自用、内网、Tailscale、ZeroTier 或可信反代环境。
 - 欢迎通过 Issue 反馈 Docker 部署、systemd 安装、存档管理、配置编辑或 UI 体验问题。
