@@ -145,7 +145,11 @@ class ModLibrary:
                     changed.add(mod_id)
                     break
                 if source and (source / name).is_file():
-                    actual, expected = path.stat(), (source / name).stat()
+                    try:
+                        actual, expected = path.stat(), (source / name).stat()
+                    except FileNotFoundError:
+                        changed.add(mod_id)
+                        break
                     if (actual.st_size, actual.st_mtime_ns) != (expected.st_size, expected.st_mtime_ns):
                         changed.add(mod_id)
                         break
@@ -243,7 +247,10 @@ class ModLibrary:
         if error:
             compatibility = error
         elif kind == "official":
-            compatibility = "官方 Workshop 包已归档。Pocketpair 的服务端 Workshop 加载器目前仅支持 Windows。"
+            reason = entry.get("archive_reason") or "官方 Workshop 包已归档。"
+            compatibility = reason + " Pocketpair 的服务端 Workshop 加载器目前仅支持 Windows。"
+        elif entry.get("source") == "workshop-zip":
+            compatibility = "已提取清单声明的服务端 PAK。客户端要求以 MOD 作者说明为准。"
         elif kind == "sig":
             compatibility = "单独的签名文件无法加载。请上传包含同名 PAK 和 SIG 的 ZIP。"
         else:
@@ -321,9 +328,10 @@ class ModLibrary:
             mod_id = replace_id or identifier(parsed.get("package_name") or parsed["default_name"])
             if mod_id in catalog["mods"] and previous is None:
                 raise ValueError("已存在相同标识的 MOD，请使用更新文件")
-            if previous and previous["type"] not in {parsed["type"], "sig"}:
+            converts_workshop = previous and previous["type"] == "official" and parsed.get("source") == "workshop-zip"
+            if previous and previous["type"] not in {parsed["type"], "sig"} and not converts_workshop:
                 raise ValueError("更新包的类型必须与现有 MOD 一致")
-            if previous and previous.get("type") == "official" and previous.get("package_name") != parsed.get("package_name"):
+            if previous and previous.get("package_name") and previous["package_name"] != parsed.get("package_name"):
                 raise ValueError("更新包的 PackageName 与现有 MOD 不一致")
             if previous and previous.get("legacy") == "official":
                 raise ValueError("请先应用变更，把旧版 Workshop 包迁出游戏目录")
@@ -331,7 +339,7 @@ class ModLibrary:
                 **parsed, "id": mod_id, "revision": revision,
                 "name": name or (previous or {}).get("name") or parsed["default_name"],
                 "notes": notes, "enabled": bool(previous and previous["enabled"]),
-                "source": "uploaded", "created_at": (previous or {}).get("created_at") or now(),
+                "source": parsed.get("source", "uploaded"), "created_at": (previous or {}).get("created_at") or now(),
                 "updated_at": now(),
             }
             catalog["mods"][mod_id] = entry
@@ -432,12 +440,12 @@ class ModLibrary:
             })
             new = self.transaction / "next"
             new.mkdir()
-            owned = {name.casefold() for item in catalog["deployed"].values() for name in item["files"]}
+            owned = {name for item in catalog["deployed"].values() for name in item["files"]}
             reserved = set()
             if self.pak_dir.exists():
                 for source in self.pak_dir.iterdir():
                     name = source.name
-                    if name.casefold() in owned:
+                    if name in owned:
                         continue
                     target = new / name
                     if source.is_symlink():
@@ -480,8 +488,11 @@ class ModLibrary:
             if self.pak_dir.exists():
                 shutil.rmtree(self.pak_dir)
             previous.rename(self.pak_dir)
-        elif (self.transaction / "swapping.json").exists() and not prepared.exists() and self.pak_dir.exists():
-            shutil.rmtree(self.pak_dir)
+        else:
+            marker = self.transaction / "swapping.json"
+            created_new = marker.is_file() and read_object(marker).get("previous_exists") is False
+            if created_new and not prepared.exists() and self.pak_dir.exists():
+                shutil.rmtree(self.pak_dir)
         archived = self.transaction / "previous-official"
         if archived.exists():
             for package in archived.iterdir():

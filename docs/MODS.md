@@ -8,9 +8,9 @@
 | --- | --- |
 | `.pak` | 导入独立的 Unreal Engine PAK。 |
 | `.zip` | 可包含一个或多个 PAK。配套 `.sig` 要与对应的 `.pak` 同名，并放进同一个 ZIP。 |
-| 带 `Info.json` 的官方 Workshop ZIP | 读取包名、版本和服务端规则后归档，可在库内替换、删除和恢复。Pocketpair 的服务端 Workshop 加载器当前仅支持 Windows 专用服务器。 |
+| 带 `Info.json` 的官方 Workshop ZIP | 读取包名、版本和服务端规则。仅当所有服务端规则都是独立 PAK、目标齐全且无外部依赖时，面板才提取声明的 PAK 和配套 SIG。其他可读的包会归档，可替换、删除和恢复。 |
 
-面板会检查 PAK 的文件格式，并拒绝空文件、路径冲突、符号链接和包含原生可执行文件或安装脚本的 ZIP。使用需要 UE4SS、Lua 或 `.utoc/.ucas`（IoStore）的 MOD 时，请向作者确认是否另有适用于 Linux 服务端的独立 PAK 版本。Workshop 文件可从自己的 Steam 客户端取得，并将带 `Info.json` 的单个包压成 ZIP 后上传归档。[Pocketpair 服务端 MOD 指南](https://docs.palworldgame.com/settings-and-operation/mod/)
+面板会检查 PAK 的文件格式，并拒绝空文件、路径冲突、符号链接和包含原生可执行文件或安装脚本的 ZIP。使用需要 UE4SS、Lua 或 `.utoc/.ucas`（IoStore）的 MOD 时，请向作者确认是否另有适用于 Linux 服务端的独立 PAK 版本。可从自己的 Steam 客户端取得 Workshop 文件，将单个带 `Info.json` 的包压成 ZIP 后导入。Pocketpair 的原生服务端 Workshop 加载器目前仅支持 Windows。Linux 面板部署符合条件的包时保留原始清单，并把服务端 PAK 部署到 `Pal/Content/Paks/~mods`。[Pocketpair 服务端 MOD 指南](https://docs.palworldgame.com/settings-and-operation/mod/)
 
 上传文件和解压内容的默认大小上限为 1 GiB，可通过 `MOD_UPLOAD_MAX_BYTES` 设置。
 

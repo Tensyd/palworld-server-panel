@@ -54,7 +54,7 @@
 | 服务器控制 | 启动、停止、重启、运行状态、在线玩家 |
 | 配置管理 | 可视化修改 `PalWorldSettings.ini`、差异确认、保存并重启 |
 | 存档管理 | 备份、上传 zip 导入、创建新档、切换、删除 |
-| MOD 管理 | 导入 PAK 或 ZIP，启用、禁用和替换文件，后台部署与恢复，废纸篓，官方 `Info.json` 包归档 |
+| MOD 管理 | 导入 PAK 或 ZIP，启用、禁用和替换文件，后台部署与恢复，废纸篓，Workshop 服务端 PAK 提取与归档 |
 | 日志与 RCON | 实时日志、RCON 控制台、命令结果分层展示 |
 | 机器状态 | CPU、内存、磁盘、负载、运行时间、迷你趋势图 |
 | 更新管理 | 手动检测更新、手动触发后台更新 |
@@ -232,7 +232,7 @@ journalctl -u palworld.service -f
 
 - systemd 模式已在真实服务器验证。
 - Docker Compose 是推荐部署方式，当前版本为 v2.0.1，建议首次部署或升级后先观察 `palworld` 容器日志，确认服务端下载和启动完成。
-- Linux 服务端可部署兼容的 PAK，官方 Workshop 包可归档。使用前请核对 MOD 的适配版本与客户端要求。[MOD 管理指南](docs/MODS.md)
+- Linux 服务端可部署兼容的 PAK。具备独立服务端 PAK 规则的 Workshop 包可提取部署，其余按兼容性归档。使用前请核对 MOD 的适配版本与客户端要求。[MOD 管理指南](docs/MODS.md)
 - 面板默认不包含登录系统，适合自用、内网、Tailscale、ZeroTier 或可信反代环境。
 - 欢迎通过 Issue 反馈 Docker 部署、systemd 安装、存档管理、配置编辑或 UI 体验问题。
 

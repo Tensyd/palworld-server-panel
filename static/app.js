@@ -1331,11 +1331,13 @@ const auditActionLabels = {
     "saves.switch": "切换存档",
     "saves.delete_slot": "删除存档",
     "mods.upload": "上传 MOD",
+    "mods.replace": "替换 MOD 文件",
+    "mods.restore": "恢复 MOD",
     "mods.enable": "启用 MOD",
     "mods.disable": "禁用 MOD",
     "mods.delete": "删除 MOD",
     "mods.empty_trash": "清理 MOD 废纸篓",
-    "mods.apply_restart": "应用 MOD 并重启",
+    "mods.apply_restart": "应用 MOD 变更",
 };
 
 Object.assign(auditActionLabels, {
@@ -1849,14 +1851,15 @@ async function pollInstallProgress(token = state.progressToken) {
     if (mine()) finishProgressDialog("安装任务仍在后台运行，请稍后查看安装日志", "warn");
 }
 
-function modTypeLabel(type) {
-    if (type === "official") return "官方 MOD";
+function modTypeLabel({ type, source }) {
+    if (type === "official") return "Workshop 归档包";
     if (type === "sig") return "签名文件";
-    return "PAK";
+    return source === "workshop-zip" ? "从 Workshop 提取的服务端 PAK" : "PAK";
 }
 
 function modSourceLabel(source) {
-    return { uploaded: "上传导入", discovered: "服务器目录", workshop: "Steam 创意工坊" }[source] || source || "-";
+    const labels = { uploaded: "上传导入", discovered: "服务器目录", workshop: "Steam 创意工坊", "workshop-zip": "Workshop ZIP" };
+    return labels[source] || source || "-";
 }
 
 function modOperationBusy() {
@@ -1884,8 +1887,12 @@ function renderModStatus() {
 
     const job = status.job;
     const jobInfo = $("#modJob");
-    jobInfo.hidden = !job?.message;
-    $("#modJobMessage").textContent = job?.message || "";
+    const jobMessage = $("#modJobMessage");
+    const summary = job?.message
+        ? [job.running ? "" : "最近一次应用", job.message, job.backup_id ? `存档备份 ${job.backup_id}` : ""].filter(Boolean).join(" · ")
+        : "";
+    jobInfo.hidden = !summary;
+    if (jobMessage.textContent !== summary) jobMessage.textContent = summary;
     $("#modJobProgressBtn").hidden = !job?.running;
 
     $("#tab-mods .panel").classList.toggle("is-working", busy);
@@ -1899,7 +1906,12 @@ function renderModStatus() {
     });
 }
 
+function needsWorkshopMigration(mod) {
+    return mod.type === "official" && mod.needs_restart && !mod.deployed;
+}
+
 function modCardState(mod) {
+    if (needsWorkshopMigration(mod)) return { text: "待迁移", tone: "warning" };
     if (mod.needs_restart) return { text: mod.enabled ? "待部署" : "待停用", tone: "warning" };
     if (mod.deployed) return { text: "已部署", tone: "success" };
     if (mod.can_enable === false && mod.type === "official") return { text: "仅归档", tone: "" };
@@ -1962,7 +1974,7 @@ function renderModList() {
         const meta = document.createElement("div");
         meta.className = "save-slot-meta mod-meta";
         meta.append(
-            createSaveMeta("类型", modTypeLabel(mod.type)),
+            createSaveMeta("类型", modTypeLabel(mod)),
             createSaveMeta("来源", modSourceLabel(mod.source)),
             createSaveMeta("大小", formatBytes(mod.size_bytes)),
         );
@@ -1995,9 +2007,14 @@ function renderModList() {
             toggle.dataset.unavailable = "true";
             toggle.title = mod.can_enable === false ? (mod.compatibility || "此 MOD 当前只能归档") : "安装游戏后可启用 MOD";
         }
+        const replace = createModButton("替换文件", "secondary", () => pickModUpload(mod));
+        if (needsWorkshopMigration(mod)) {
+            replace.dataset.unavailable = "true";
+            replace.title = "应用变更以迁移旧版 Workshop 包后可替换";
+        }
         actions.append(
             toggle,
-            createModButton("替换文件", "secondary", () => pickModUpload(mod)),
+            replace,
             createModButton("移入废纸篓", "secondary danger-soft", (button) => deleteMod(mod, button)),
         );
         card.appendChild(actions);
@@ -2026,7 +2043,7 @@ function renderModTrash() {
         const detail = document.createElement("p");
         detail.className = "muted";
         detail.textContent = [
-            modTypeLabel(item.type),
+            modTypeLabel(item),
             item.version,
             item.size_bytes == null ? "" : formatBytes(item.size_bytes),
             item.deleted_at ? formatAuditTime(item.deleted_at) : "",
@@ -2255,7 +2272,6 @@ async function pollModApply(job, token) {
                 const message = job.message || (job.success ? "MOD 变更已部署" : "应用 MOD 失败");
                 if (!job.success) state.progressLastError = (job.steps || []).map((step) => step.message).filter(Boolean).join("\n") || message;
                 finishProgressDialog(message, job.success ? "success" : "error");
-                setMessage($("#modMsg"), message, job.success ? "success" : "error");
                 await loadMods(false, true);
                 await refreshAll();
                 return;
@@ -2304,6 +2320,7 @@ async function applyModsRestart() {
         const data = await api("/api/mods/apply_restart", { method: "POST", feedback: "#applyModsRestartBtn" });
         job = data.job;
         if (!job) throw new Error("服务端没有返回 MOD 应用任务。");
+        setMessage($("#modMsg"), "");
         state.modStatus = { ...state.modStatus, job };
     } catch (error) {
         setMessage($("#modMsg"), error.message, "error");

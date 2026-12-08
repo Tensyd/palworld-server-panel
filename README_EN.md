@@ -232,7 +232,7 @@ If you intend to expose the panel to the public internet, add authentication and
 
 - The systemd deployment has been validated on a real server.
 - Docker Compose is the recommended deployment method; the current release is v2.0.1. On first deployment or after an upgrade, monitor the `palworld` container logs until the server download and startup complete.
-- The Linux server can deploy compatible PAK mods. Official Workshop packages can be archived. Check the mod author's supported game versions and client requirements before deploying. [Mod management guide](docs/MODS.md)
+- The Linux server can deploy compatible PAK mods. The panel extracts PAKs from eligible Workshop packages that declare server PAK rules with no dependencies. Other compatible uploads can be kept in the library as archives. Check the mod author's supported game versions and client requirements before deploying. [Mod management guide](docs/MODS.md)
 - The panel does not include authentication and is intended for personal use, private networks, Tailscale, ZeroTier, or trusted reverse proxies.
 - Issues covering Docker deployment, systemd installation, save management, configuration, and UI behavior are welcome.
 

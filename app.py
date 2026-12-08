@@ -99,7 +99,6 @@ PALWORLD_MOD_MODE = os.environ.get("PALWORLD_MOD_MODE", "pak-safe")
 MOD_PAK_DIR = PALWORLD_DIR / "Pal" / "Content" / "Paks" / "~mods"
 PAL_MODS_DIR = PALWORLD_DIR / "Pal" / "Content" / "Paks" / "Mods"
 OFFICIAL_MOD_WORKSHOP_DIR = PAL_MODS_DIR / "Workshop"
-PAL_MOD_SETTINGS = PAL_MODS_DIR / "PalModSettings.ini"
 app.config["MAX_CONTENT_LENGTH"] = max(app.config["MAX_CONTENT_LENGTH"], MOD_UPLOAD_MAX_BYTES)
 UPDATE_SCRIPT = Path(os.environ.get("PANEL_UPDATE_SCRIPT", str(PANEL_DIR / "panel_update.py")))
 UPDATE_STATUS = Path(os.environ.get("PANEL_UPDATE_STATUS", str(PANEL_DIR / "update-status.json")))
@@ -1339,6 +1338,9 @@ def acquire_save_operation_lock(owner: str):
                 locked_with = "fcntl"
             except BlockingIOError as exc:
                 raise SaveOperationBusy("已有存档、更新或服务操作正在进行，请等待完成后再试") from exc
+        if owner not in {"mods-deployment", "mods-recovery"}:
+            if get_mod_job().get("running") or mod_library().transaction.is_dir():
+                raise SaveOperationBusy("有未完成的 MOD 部署，请先在 MOD 管理中确认恢复状态")
         handle.seek(0)
         handle.truncate()
         handle.write(f"{owner} {os.getpid()} {iso_now()}\n")
@@ -1700,7 +1702,7 @@ def get_mod_status() -> dict[str, Any]:
         "trash_count": len(catalog["trash"]),
         "enabled_count": sum(1 for mod in catalog["mods"].values() if mod["enabled"]),
         "job": get_mod_job(),
-        "warning": "PAK 可部署到当前服务端。官方 Workshop 包可入库保留，官方加载器目前仅支持 Windows。",
+        "warning": "PAK 可部署到当前服务端。仅含服务端 PAK 的 Workshop 包可提取部署，其余可归档。官方加载器目前仅支持 Windows。",
     }
 
 
@@ -1745,35 +1747,6 @@ def start_after_mod_deployment() -> None:
         raise RuntimeError("Palworld 未在 90 秒内恢复就绪")
 
 
-def observed_mod_packages(library: ModLibrary, catalog: dict) -> dict[str, list[str]]:
-    if using_docker_backend():
-        code, output = docker_exec_shell(
-            r'''for proc in /proc/[0-9]*; do
-                name="$(cat "$proc/comm" 2>/dev/null)" || continue
-                case "$name" in
-                    PalServer-Linux*) for fd in "$proc"/fd/*; do readlink "$fd" 2>/dev/null || true; done ;;
-                esac
-            done'''
-        )
-        paths = set(output.splitlines()) if code == 0 else set()
-    else:
-        pid = str(get_server_status().get("pid", ""))
-        paths = set()
-        if pid.isdecimal():
-            for fd in (Path("/proc") / pid / "fd").glob("*"):
-                try:
-                    paths.add(os.readlink(fd))
-                except OSError:
-                    continue
-    observed = {}
-    for mod_id, item in catalog["deployed"].items():
-        files = [name for name in item["files"] if name.lower().endswith(".pak")]
-        matches = [name for name in files if str(library.pak_dir / name) in paths]
-        if matches:
-            observed[mod_id] = matches
-    return observed
-
-
 def recover_mod_files(library: ModLibrary, job: dict) -> None:
     catalog = library.catalog()
     if catalog.get("last_operation") == job["id"]:
@@ -1781,7 +1754,6 @@ def recover_mod_files(library: ModLibrary, job: dict) -> None:
             library.clear_transaction()
         if job["was_running"]:
             start_after_mod_deployment()
-            job["observed_packages"] = observed_mod_packages(library, catalog)
         job.update(success=True, message="MOD 部署已完成")
         return
     if library.transaction.is_dir():
@@ -1835,9 +1807,6 @@ def run_mod_deployment(job: dict, lock, recovering: bool = False) -> None:
         else:
             record_mod_step(job, "start", True, "服务器保持停止")
         library.commit_deployment(catalog, job["id"])
-        if job["was_running"]:
-            job["observed_packages"] = observed_mod_packages(library, catalog)
-        job["server_start_time"] = get_server_status().get("start_time", "")
         job.update(success=True, message=(
             "MOD 已部署，Palworld 已恢复运行" if job["was_running"] else "MOD 已部署，服务器保持停止"
         ))
@@ -2669,6 +2638,7 @@ def add_cache_headers(response):
 
 @app.route("/api/status")
 def api_status():
+    recover_interrupted_mod_deployment()
     status = get_server_status()
     offline_info = {
         "server_name": "N/A",

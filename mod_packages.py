@@ -144,13 +144,59 @@ def _official_info(data: bytes) -> dict:
 
     return {
         "type": "official",
+        "source": "workshop-zip",
         "file_names": [],
         "default_name": name,
         "package_name": name,
         "version": str(payload.get("Version") or payload.get("ModVersion") or ""),
         "is_server": any(rule.get("IsServer") is True for rule in rules),
         "install_rules": rules,
+        "dependencies": payload.get("Dependencies"),
     }
+
+
+def _workshop_pak_targets(
+    metadata: dict, files: dict[PurePosixPath, zipfile.ZipInfo]
+) -> tuple[dict[PurePosixPath, zipfile.ZipInfo], str]:
+    server_rules = []
+    package_targets = set()
+    for rule in metadata["install_rules"]:
+        declared = rule.get("Targets")
+        targets = []
+        if isinstance(declared, list):
+            for value in declared:
+                if isinstance(value, str):
+                    targets.append(_archive_path(value))
+        if rule.get("IsServer") is True:
+            if not isinstance(declared, list) or len(targets) != len(declared):
+                targets.clear()
+            server_rules.append((rule.get("Type"), targets))
+            package_targets.update(targets)
+
+    if not server_rules:
+        return {}, "此 Workshop 包未声明服务端安装规则。"
+    if any(kind != "Paks" for kind, _ in server_rules):
+        return {}, "此 Workshop 包含 Linux 面板无法部署的服务端安装规则。"
+    if metadata["dependencies"] not in (None, []):
+        return {}, "此 Workshop 包声明了依赖，需由相应加载器处理。"
+    if any(not targets for _, targets in server_rules):
+        return {}, "此 Workshop 包的服务端 PAK 规则缺少有效的 Targets。"
+
+    selected = {}
+    matched_targets = set()
+    for name, entry in files.items():
+        matches = package_targets.intersection((name, *name.parents))
+        if matches:
+            matched_targets.update(matches)
+            selected[name] = entry
+    if matched_targets != package_targets:
+        return {}, "此 Workshop 包的服务端规则引用了未包含的文件或目录。"
+    suffixes = {name.suffix.lower() for name in selected}
+    if suffixes & IOSTORE_SUFFIXES:
+        return {}, "此 Workshop 包需要 IoStore（.utoc/.ucas）。"
+    if suffixes - {".pak", ".sig"} or ".pak" not in suffixes:
+        return {}, "此 Workshop 包的服务端目标须为独立 PAK 及其配套 SIG。"
+    return selected, ""
 
 
 def _stage_official(
@@ -161,17 +207,33 @@ def _stage_official(
         raise ValueError("Info.json 文件太大")
     with archive.open(entry) as content:
         metadata = _official_info(content.read(MAX_INFO_BYTES + 1))
-    for path, entry in files.items():
-        if not path.is_relative_to(info.parent):
-            continue
-        relative = PurePosixPath("Info.json") if path == info else path.relative_to(info.parent)
-        _write_archive_entry(archive, entry, root.joinpath(*relative.parts))
+    package = {path.relative_to(info.parent): entry for path, entry in files.items() if path.is_relative_to(info.parent)}
+    package[PurePosixPath("Info.json")] = package.pop(PurePosixPath(info.name))
+    metadata["size_bytes"] = sum(entry.file_size for entry in package.values())
+
+    selected, reason = _workshop_pak_targets(metadata, package)
+    bundle = _flat_pak_files(selected) if selected else {}
+    archive_root = root / "workshop" if bundle else root
+    for relative, entry in package.items():
+        _write_archive_entry(archive, entry, archive_root.joinpath(*relative.parts))
+
+    if bundle:
+        for name, relative in bundle.items():
+            source = archive_root.joinpath(*relative.parts)
+            if name.endswith(".pak"):
+                _validate_pak(source)
+            destination = root / name
+            try:
+                destination.hardlink_to(source)
+            except OSError:
+                shutil.copyfile(source, destination)
+        metadata.update(type="pak", file_names=list(bundle))
+    else:
+        metadata["archive_reason"] = reason
     return metadata
 
 
-def _stage_pak_bundle(
-    archive: zipfile.ZipFile, files: dict[PurePosixPath, zipfile.ZipInfo], root: Path, bundle_name: str
-) -> dict:
+def _flat_pak_files(files: dict[PurePosixPath, zipfile.ZipInfo]) -> dict[str, PurePosixPath]:
     paks = {}
     signatures = {}
     for path, entry in files.items():
@@ -186,26 +248,34 @@ def _stage_pak_bundle(
         key = path.stem.casefold()
         if key in group:
             raise ValueError(f"MOD 压缩包包含同名文件：{path.name}")
-        group[key] = (path, entry)
+        group[key] = path
 
     if not paks:
         raise ValueError("MOD 压缩包中未找到 .pak 文件")
     if signatures.keys() - paks.keys():
         raise ValueError("压缩包内的 .sig 必须和同名 .pak 一起上传")
 
-    file_names = []
-    for key, (path, entry) in sorted(paks.items()):
-        pak_name = path.stem + ".pak"
-        _write_archive_entry(archive, entry, root / pak_name)
-        _validate_pak(root / pak_name)
-        file_names.append(pak_name)
+    file_names = {}
+    for key, path in sorted(paks.items()):
+        file_names[path.stem + ".pak"] = path
         if key in signatures:
-            sig_name = path.stem + ".sig"
-            _write_archive_entry(archive, signatures[key][1], root / sig_name)
-            file_names.append(sig_name)
+            file_names[path.stem + ".sig"] = signatures[key]
+    return file_names
 
-    default_name = next(iter(paks.values()))[0].stem if len(paks) == 1 else bundle_name
-    return {"type": "pak", "file_names": file_names, "default_name": default_name}
+
+def _stage_pak_bundle(
+    archive: zipfile.ZipFile, files: dict[PurePosixPath, zipfile.ZipInfo], root: Path, bundle_name: str
+) -> dict:
+    bundle = _flat_pak_files(files)
+    pak_stems = []
+    for name, relative in bundle.items():
+        destination = root / name
+        _write_archive_entry(archive, files[relative], destination)
+        if name.endswith(".pak"):
+            _validate_pak(destination)
+            pak_stems.append(destination.stem)
+    default_name = pak_stems[0] if len(pak_stems) == 1 else bundle_name
+    return {"type": "pak", "file_names": list(bundle), "default_name": default_name}
 
 
 def inspect_mod_upload(upload_path: Path, files_root: Path, max_bytes: int) -> dict:

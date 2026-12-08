@@ -522,6 +522,48 @@ class ModToggleTests(unittest.TestCase):
             self.assertEqual(library.pending(library.catalog()), {"test"})
 
 
+    def test_rollback_retry_preserves_a_restored_pak_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            game = root / "game"
+            pak_dir = game / "mods"
+            pak_dir.mkdir(parents=True)
+            (pak_dir / "test.pak").write_bytes(small_pak())
+            library = app.ModLibrary(root / "library", game, pak_dir, game / "old", 1024)
+            catalog = library.catalog()
+            library.prepare(catalog, "transaction", False)
+            library.swap()
+            import shutil
+
+            shutil.rmtree(pak_dir)
+            (library.transaction / "previous").rename(pak_dir)
+            library.rollback()
+            self.assertEqual((pak_dir / "test.pak").read_bytes(), small_pak())
+            self.assertFalse(library.transaction.exists())
+
+    def test_legacy_workshop_payload_migrates_outside_the_game(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            game = root / "game"
+            old = game / "old"
+            package = old / "legacyentry"
+            package.mkdir(parents=True)
+            (package / "Info.json").write_text('{"PackageName":"LegacyEntry","Version":"1"}')
+            (package / "legacy.pak").write_bytes(small_pak())
+            library = app.ModLibrary(root / "library", game, game / "mods", old, 1024)
+            catalog = library.catalog()
+            self.assertEqual(library.pending(catalog), {"legacyentry"})
+            library.prepare(catalog, "migration", False)
+            library.swap()
+            library.commit_deployment(catalog, "migration")
+            library.clear_transaction()
+            entry = library.catalog()["mods"]["legacyentry"]
+            self.assertFalse(package.exists())
+            self.assertTrue((library.package_path(entry) / "legacy.pak").is_file())
+            self.assertFalse(library.listing()[0][0]["can_enable"])
+            self.assertEqual(library.pending(library.catalog()), set())
+
+
 class TreeStatsTests(unittest.TestCase):
     def test_one_walk_returns_size_and_newest_mtime(self):
         with tempfile.TemporaryDirectory() as directory:
