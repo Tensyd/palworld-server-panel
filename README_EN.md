@@ -5,12 +5,15 @@
 [![CI](https://github.com/Tensyd/palworld-server-panel/actions/workflows/ci.yml/badge.svg)](https://github.com/Tensyd/palworld-server-panel/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED.svg)](docs/DOCKER.md)
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](requirements.txt)
+[![Go](https://img.shields.io/badge/Go-1.25%2B-00ADD8.svg)](go.mod)
+[![Rust](https://img.shields.io/badge/Rust-1.89%2B-B7410E.svg)](native/Cargo.toml)
 [![Release](https://img.shields.io/badge/release-v3.0.0-blue.svg)](docs/releases/v3.0.0.md)
 
 A modern web panel for managing a Palworld Dedicated Server. It focuses on **automation, low-maintenance operations, and a liquid glass interface**. Features include one-command Docker Compose deployment, an installation wizard, save management, visual configuration, RCON, logs, host monitoring, manual updates, audit history, and PAK mod management. It is designed for personal servers, friends-only servers, and private-network administration.
 
 > The panel does not include authentication by default. Run it only on a private network or behind Tailscale, ZeroTier, or a trusted authenticated reverse proxy.
+
+This branch migrates v3.0.0 to Go and Rust while keeping the same browser interface, data directories and HTTP routes. Back up your data before upgrading. See the [migration and rollback guide](docs/GO_RUST.md).
 
 ## Why Use It
 
@@ -19,15 +22,17 @@ A modern web panel for managing a Palworld Dedicated Server. It focuses on **aut
 - **Reliable updates**: Check for updates and start background updates from the panel, with stale manifest recovery, interrupted-download resumption, and visible status and logs.
 - **Save management**: Create backups, import ZIP archives, create worlds, switch save slots, and delete saves.
 - **Mod management** covers standalone PAK and multi-PAK ZIP import, staged changes, background deployment, and trash recovery.
-- **Visual configuration**: Edit `PalWorldSettings.ini` through a form, review changes before saving, and follow the save-and-restart progress.
-- **Liquid glass interface** with refracting controls, a sliding tab highlight, collapsible settings, slide confirmation, and stacked notifications. The desktop and mobile layouts support light, dark, and system themes. [Component demos](https://liquidglass.onemorethink.dev/docs)
+- **Server settings** can be searched by Chinese label or INI key. Select crossplay platforms, identify deployment-managed options and review a diff before saving only the fields you changed.
+- **Liquid glass interface** with a grouped sidebar and mobile bottom navigation. Select a metric to view CPU, memory or disk history, or switch to system load. The appearance menu offers light, dark and system themes plus reduced transparency. Animations follow the system’s reduced motion preference.
 - **Complete operations view**: Server status, online players, logs, configuration, RCON, saves, updates, audit history, and host monitoring are available on one page.
 - **Auditable operations**: Administrative actions are written to an audit log.
-- **Easy to maintain**: No npm, Vite, or Tailwind build is required. The application uses Flask with native CSS and JavaScript.
+- **Native build** uses Go for the control API, maintenance tasks and embedded pages. A Rust worker validates uploads on demand. The browser uses plain CSS and JavaScript.
 
 ## Screenshots
 
 ![Dashboard](docs/screenshots/dashboard.png)
+
+[View the mobile layout](docs/screenshots/mobile.png)
 
 | Visual Configuration | Save Management |
 | --- | --- |
@@ -40,9 +45,9 @@ A modern web panel for managing a Palworld Dedicated Server. It focuses on **aut
 ## Automation
 
 - **First-run setup**: In Docker mode, the Palworld container installs SteamCMD and Palworld Dedicated Server on its first start.
-- **Environment checks**: The installation wizard checks apt, systemd, Python, curl, tar, SteamCMD, Palworld, environment variables, and service state.
+- **Environment checks**: The installation wizard checks apt, systemd, the Rust file worker, curl, tar, SteamCMD, Palworld, environment variables, and service state.
 - **Configuration workflow**: Before saving, the panel shows changed fields. Save-and-restart displays each step from writing the configuration through service recovery.
-- **Save switching**: The panel stops the server, backs up the active save, replaces it, fixes permissions, and starts the server again.
+- **Save switching**: The panel backs up the world while stopped, switches saves, then restores the original running or stopped state. An interrupted switch can be recovered on restart.
 - **Applying PAK changes** backs up the active world and restores the prior service state. If deployment fails, the panel attempts to restore the previous files.
 - **Update workflow**: The panel compares Steam depot manifests and runs updates in the background. SteamCMD uses TCP mode, backs up and refreshes rejected manifests, and resumes interrupted updates after a container restart.
 - **Audit trail**: Start, stop, restart, configuration, RCON, and save actions are recorded.
@@ -72,11 +77,10 @@ cd palworld-server-panel
 cp .env.example .env
 ```
 
-Edit `.env` and set at least these values:
+Set a unique RCON password in `.env` before the first start.
 
 ```env
 RCON_PASSWORD=change-this-password
-PANEL_SECRET_KEY=change-this-secret
 ```
 
 Start the services:
@@ -103,7 +107,7 @@ See the [Docker deployment guide](docs/DOCKER.md) for details.
 
 ## Native Ubuntu/Debian Deployment
 
-Use this option to deploy directly on a VPS with systemd-managed services.
+For a prebuilt Linux bundle, extract it and run the last command below. A source install requires either Docker BuildKit or Go 1.25+, Rust 1.89+, Cargo, Make and a system linker.
 
 ```bash
 git clone https://github.com/Tensyd/palworld-server-panel.git
@@ -111,7 +115,7 @@ cd palworld-server-panel
 sudo bash install.sh
 ```
 
-See the [systemd deployment guide](docs/SYSTEMD.md) for details.
+See the [systemd deployment guide](docs/SYSTEMD.md) for details. For development on Linux, run `make check test build` to verify the code and create `bin/panel` and `bin/panel-files`.
 
 ## RCON Shortcuts
 

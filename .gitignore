@@ -1,3 +1,5 @@
+.venv/
+.pytest_cache/
 __pycache__/
 *.pyc
 *.pyo
@@ -17,3 +19,7 @@ data/
 # Local ZCode operational backups
 .zcode-backups/
 *.before-*
+
+# Native builds
+/bin/
+/native/target/

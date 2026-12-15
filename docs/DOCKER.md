@@ -5,10 +5,12 @@ Docker Compose 是推荐部署方式。它会启动两个容器：
 - `palworld`：安装并运行 Palworld Dedicated Server
 - `panel`：运行 Web 管理面板，并通过 Docker socket 控制固定 Palworld 容器
 
+从 v3.0.0 升级请参考[Go 与 Rust 迁移指南](GO_RUST.md)。构建阶段会下载 Go 和 Rust 工具链镜像，宿主机无需安装编译器。
+
 ## 前置要求
 
 - Linux 服务器
-- Docker Engine
+- Docker Engine，默认使用 Unix socket 和 API 1.44，可通过 `DOCKER_API_VERSION` 指定兼容版本
 - Docker Compose v2
 - 至少 8 GB 内存，建议 16 GB+
 - 足够磁盘空间，建议预留 20 GB+
@@ -25,10 +27,9 @@ cp .env.example .env
 
 ```env
 RCON_PASSWORD=your-strong-rcon-password
-PANEL_SECRET_KEY=your-long-random-secret
 ```
 
-启动：
+首次启动时，容器会通过 SteamCMD 匿名下载游戏服务端。`SERVER_NAME`、`SERVER_DESCRIPTION` 和 `SERVER_MAX_PLAYERS` 用于初始化 `PalWorldSettings.ini`。之后请在面板的“服务器配置”里修改已有设置并重启游戏。重建容器时会保留已有值，端口和管理员密码仍由部署环境管理。
 
 ```bash
 docker compose up -d --build
@@ -69,7 +70,9 @@ location / {
 | Query | `27015/udp` |
 | RCON | `25575/tcp` |
 
-如果服务器有防火墙，请至少放行游戏端口：
+游戏、Query 和 RCON 的自定义端口会同步写入容器端口映射和游戏配置。面板的容器端口固定为 `8080`，宿主机端口由 `PANEL_PORT` 决定。
+
+如果服务器有防火墙，请至少放行游戏端口。
 
 ```bash
 8211/udp
@@ -93,10 +96,10 @@ PALWORLD_REST_USERNAME=admin
 PALWORLD_REST_PASSWORD=
 ```
 
-更改后重启游戏容器使 Palworld 读取新设置：
+修改 `.env` 之后，使用以下命令让面板和游戏同时读取修改后的环境变量。
 
 ```bash
-docker compose restart palworld
+docker compose up -d
 ```
 
 不要在 `ports:` 中添加 `8212:8212`。REST 使用 HTTP Basic Auth；如确有其他工具需要跨网络访问，请通过 TLS 反向代理和严格防火墙规则保护它。
@@ -111,7 +114,9 @@ data/steamcmd
 data/panel
 ```
 
-删除容器不会删除这些数据。迁移服务器时，备份整个 `data/` 目录即可。
+删除容器不会删除这些数据。迁移时正常停服，备份整个 `data/` 目录并单独保存 `.env` 和自定义 Compose 配置。请妥善保管其中的密码。
+
+正常停服时，游戏容器会尝试用 RCON 执行 `Save`、`Shutdown 1`，等待游戏退出。若 RCON 不可用或超时，再向启动脚本和游戏进程发送终止信号。Compose 预留 60 秒停服时间。请勿用强制结束进程代替正常停服。
 
 MOD 管理相关路径：
 
@@ -128,13 +133,15 @@ data/panel/mod-library                # 禁用、导入记录、元数据、废�
 通过面板“更新管理”执行以下流程：
 
 1. 检测本地与 Steam 最新 depot manifest。
-2. 创建更新请求并重启 Palworld 容器。
+2. 运行中的服务器先执行 RCON 保存。停服备份后，创建更新请求并启动 Palworld 容器。
 3. SteamCMD 使用 TCP 模式下载更新并验证目标 manifest。
-4. 目标 manifest 安装完成后启动游戏服，面板等待 RCON 恢复再显示完成。
+4. 核对本次请求 ID 和安装的清单。更新前运行的实例等待 RCON 恢复，原本停服的实例只运行 SteamCMD，面板核对结果后停止容器，不启动游戏。
 
 更新中如果出现 Steam `Access Denied` 且 manifest 进入失败状态，入口脚本会备份旧 manifest、清理对应临时状态并重新获取。容器异常重启后，如果检测到非完整 manifest 或断点下载目录，也会自动续传。
 
-普通 `docker compose restart palworld` 只重启游戏服务，不会主动检查新版本。需要更新时请使用面板“检查更新”与“立即更新”。
+安装完整时，`docker compose restart palworld` 只重启游戏，不会主动检查新版本。需要更新时，在“更新管理”中选择“检查更新”。发现新清单时选择“立即后台更新”。已有游戏但本地安装清单缺失或损坏时，选择“校验并修复”。此时 SteamCMD 会使用 `validate` 校验文件并从 Steam 补齐当前版本。校验可能会覆盖手动修改的发行文件，请提前备份。
+
+下载期间若面板重启，面板会按请求 ID 继续核对原任务。游戏容器更新成功时，如果启动脚本先前复制的 `steamclient.so` 与旧版发行文件一致，容器会同步更新这份运行库。自定义文件和符号链接会保留。
 
 如需观察 SteamCMD 进度：
 

@@ -31,6 +31,6 @@ body:
     attributes:
       label: Basic checks
       options:
-        - label: I changed `RCON_PASSWORD` and `PANEL_SECRET_KEY` in `.env`.
+        - label: I changed `RCON_PASSWORD` in `.env`.
         - label: I did not expose the panel directly to the public internet without a trusted access layer.
         - label: I removed secrets from the logs above.

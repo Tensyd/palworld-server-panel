@@ -1,3 +1,12 @@
+FROM golang:1.25-bookworm AS go-build
+WORKDIR /src
+COPY go.mod main.go ./
+COPY internal/ internal/
+COPY static/ static/
+COPY templates/ templates/
+COPY deploy/ deploy/
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/panel .
+
 FROM debian:12-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -13,7 +22,6 @@ RUN dpkg --add-architecture i386 \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
-        python3 \
         tar \
         lib32gcc-s1 \
         lib32stdc++6 \
@@ -21,6 +29,7 @@ RUN dpkg --add-architecture i386 \
 
 RUN mkdir -p /steamcmd /palworld
 
+COPY --from=go-build /out/panel /usr/local/bin/panel
 COPY docker/palworld-entrypoint.sh /usr/local/bin/palworld-entrypoint.sh
 RUN chmod +x /usr/local/bin/palworld-entrypoint.sh
 

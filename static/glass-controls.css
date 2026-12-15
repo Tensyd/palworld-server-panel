@@ -260,3 +260,24 @@ body[data-motion="off"] :is(.quick-command, .field-reset, .save-more summary, .s
         visibility: hidden;
     }
 }
+
+/* Keep the action words centred, including when the toolbar wraps. */
+.panel-header [data-glass-group] > button[data-glass-action]:not([data-glass-phase]) {
+    padding-inline: .95rem;
+}
+.panel-header [data-glass-group] > button[data-glass-action]:not([data-glass-phase])::after {
+    content: none;
+}
+@media (max-width: 735px) {
+    .panel-header [data-glass-group] { width: 100%; }
+    .panel-header [data-glass-group] > button {
+        flex: 1 1 auto;
+        min-height: 44px;
+    }
+    .panel-header [data-glass-group] > button:not([data-glass-phase]) {
+        padding-inline: .68rem;
+    }
+    .panel-header [data-glass-group] > button[data-glass-action]:not([data-glass-phase]) {
+        padding-inline: .68rem;
+    }
+}

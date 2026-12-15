@@ -5,9 +5,9 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/demo/palworld-panel
+WorkingDirectory=/usr/local/lib/palworld-panel
 EnvironmentFile=/etc/palworld-panel.env
 # Runs as root and is startable by the panel account through sudoers, so it
 # executes the root-owned copy rather than the one in the panel's own tree.
-ExecStart=/usr/bin/python3 /usr/local/lib/palworld-panel/panel_install.py --service
+ExecStart=/usr/local/lib/palworld-panel/panel install --service
 TimeoutStartSec=7200

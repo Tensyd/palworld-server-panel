@@ -3,19 +3,29 @@ const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 
 const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
 const systemReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-const savedTheme = localStorage.getItem("palworld-panel-theme");
-const savedMotion = localStorage.getItem("palworld-panel-motion");
+// Privacy settings can disable storage even on localhost.
+function preference(key, value) {
+    const name = "palworld-panel-" + key;
+    try {
+        if (value === undefined) return localStorage.getItem(name);
+        localStorage.setItem(name, value);
+    } catch { /* Keep settings in memory for this page. */ }
+}
+const savedTheme = preference("theme");
+const savedOpacity = preference("opaque");
 
 const state = {
     currentTab: "dashboard",
+    opaque: savedOpacity == null ? null : savedOpacity === "true",
     logAutoRefresh: true,
     loadingAction: false,
     currentConfig: {},
     configDirty: false,
+    configLoaded: false,
     configConfirmResolve: null,
     dialogResolve: null,
     modalInvokers: new WeakMap(),
-    lastMetricValues: {},
+    series: "cpu",
     tabLensTimer: null,
     saveStatus: null,
     saveSlots: [],
@@ -38,7 +48,6 @@ const state = {
     modTrash: [],
     modUploadTarget: null,
     theme: ["light", "dark"].includes(savedTheme) ? savedTheme : "system",
-    motion: ["light", "off"].includes(savedMotion) ? savedMotion : "luxe",
     rawLogLines: [],
     logLevel: "all",
     logSearch: "",
@@ -66,9 +75,9 @@ const configGroups = [
             ["ServerPlayerMaxNum", "最大玩家数", "number", { step: "1", min: 1, max: 128 }],
             ["GuildPlayerMaxNum", "公会最大人数", "number", { step: "1", min: 1, max: 100 }],
             ["CoopPlayerMaxNum", "合作模式最大玩家数", "number", { step: "1", min: 1, max: 32 }],
-            ["AutoSaveSpan", "自动存档间隔(秒)", "number", { step: "1", min: 1, max: 3600 }],
+            ["AutoSaveSpan", "自动存档间隔(秒)", "number", { step: "any", min: 1, max: 3600 }],
             ["ChatPostLimitPerMinute", "聊天限速(条/分钟)", "number", { step: "1", min: 0, max: 1000 }],
-            ["bShowPlayerList", "显示在线玩家列表", "bool", { hint: "开启后面板可通过 RCON 显示在线玩家。" }],
+            ["bShowPlayerList", "显示在线玩家列表", "bool", { hint: "在游戏菜单中显示玩家列表，也可供面板通过 RCON 读取。" }],
             ["bIsMultiplay", "启用多人模式", "bool"],
             ["bEnableAimAssistPad", "手柄瞄准辅助", "bool"],
             ["bEnableAimAssistKeyboard", "键鼠瞄准辅助", "bool"],
@@ -78,39 +87,55 @@ const configGroups = [
         ],
     },
     {
+        icon: "◎",
+        title: "连接与平台",
+        fields: [
+            ["CrossplayPlatforms", "允许连接的平台", "platforms"],
+            ["PublicIP", "公网 IP", "text", { hint: "社区服务器可指定对外公布的地址，留空使用游戏默认行为。" }],
+            ["Region", "服务器地区", "text", { hint: "对应 Region，默认留空。" }],
+            ["LogFormatType", "日志格式", "select", [["Text", "纯文本"], ["Json", "JSON"]]],
+            ["bUseAuth", "玩家身份验证", "bool", { hint: "默认开启。修改前请确认玩家登录方式。" }],
+            ["BanListURL", "封禁名单地址", "text", { hint: "游戏读取的 HTTP 或 HTTPS 地址，请只填写可信来源。" }],
+            ["bAllowClientMod", "允许客户端 MOD", "bool"],
+            ["RESTAPIEnabled", "启用 REST API", "bool"],
+            ["RESTAPIPort", "REST API 端口", "number", { step: "1", min: 1024, max: 65535, hint: "这里只修改游戏端口，容器映射需单独配置。" }],
+        ],
+    },
+    {
         icon: "↗",
         title: "倍率设置",
         fields: [
-            ["ExpRate", "经验获取倍率", "number", { step: "0.1", min: 0.1, max: 20 }],
-            ["DayTimeSpeedRate", "白天流逝速度倍率", "number", { step: "0.1", min: 0.1, max: 5 }],
-            ["NightTimeSpeedRate", "夜晚流逝速度倍率", "number", { step: "0.1", min: 0.1, max: 5 }],
-            ["WorkSpeedRate", "工作速度倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["ItemWeightRate", "物品重量倍率", "number", { step: "0.1", min: 0.1, max: 10, hint: "越低物品越轻。" }],
-            ["ItemCorruptionMultiplier", "物品腐败速度倍率", "number", { step: "0.1", min: 0, max: 10, hint: "数值越高，食物等有保质期的物品腐败越快。" }],
-            ["MonsterFarmActionSpeedRate", "牧场放牧产出速度倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["PalCaptureRate", "帕鲁捕获倍率", "number", { step: "0.1", min: 0.1, max: 5 }],
-            ["PalSpawnNumRate", "帕鲁生成数量倍率", "number", { step: "0.1", min: 0.1, max: 5, hint: "控制野生帕鲁的生成数量；调高会增加服务器性能压力。" }],
-            ["CollectionDropRate", "可采集资源掉落数量倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["EnemyDropItemRate", "敌人掉落物数量倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["EquipmentDurabilityDamageRate", "装备耐久损耗倍率", "number", { step: "0.1", min: 0, max: 10, hint: "0 表示不损耗耐久。" }],
+            ["FishingDifficultyRate", "钓鱼难度倍率", "number", { step: "any", min: 0.1, max: 1 }],
+            ["ExpRate", "经验获取倍率", "number", { step: "any", min: 0.1, max: 20 }],
+            ["DayTimeSpeedRate", "白天流逝速度倍率", "number", { step: "any", min: 0.1, max: 5 }],
+            ["NightTimeSpeedRate", "夜晚流逝速度倍率", "number", { step: "any", min: 0.1, max: 5 }],
+            ["WorkSpeedRate", "工作速度倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["ItemWeightRate", "物品重量倍率", "number", { step: "any", min: 0.1, max: 10, hint: "越低物品越轻。" }],
+            ["ItemCorruptionMultiplier", "物品腐败速度倍率", "number", { step: "any", min: 0, max: 10, hint: "数值越高，食物等有保质期的物品腐败越快。" }],
+            ["MonsterFarmActionSpeedRate", "牧场放牧产出速度倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["PalCaptureRate", "帕鲁捕获倍率", "number", { step: "any", min: 0.1, max: 5 }],
+            ["PalSpawnNumRate", "帕鲁生成数量倍率", "number", { step: "any", min: 0.1, max: 5, hint: "控制野生帕鲁的生成数量；调高会增加服务器性能压力。" }],
+            ["CollectionDropRate", "可采集资源掉落数量倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["EnemyDropItemRate", "敌人掉落物数量倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["EquipmentDurabilityDamageRate", "装备耐久损耗倍率", "number", { step: "any", min: 0, max: 10, hint: "0 表示不损耗耐久。" }],
         ],
     },
     {
         icon: "⚔",
         title: "战斗与生存",
         fields: [
-            ["PalDamageRateAttack", "帕鲁攻击力倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["PalDamageRateDefense", "帕鲁受伤倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["PlayerDamageRateAttack", "玩家攻击力倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["PlayerDamageRateDefense", "玩家受伤倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["PlayerStomachDecreaceRate", "玩家饱食度下降速度倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["PlayerStaminaDecreaceRate", "玩家耐力消耗倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["PlayerAutoHPRegeneRate", "玩家自然生命恢复倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["PlayerAutoHpRegeneRateInSleep", "玩家睡眠生命恢复倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["PalStomachDecreaceRate", "帕鲁饱食度下降速度倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["PalStaminaDecreaceRate", "帕鲁耐力消耗倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["PalAutoHPRegeneRate", "帕鲁自然生命恢复倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["PalAutoHpRegeneRateInSleep", "帕鲁在 Palbox 内生命恢复倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
+            ["PalDamageRateAttack", "帕鲁攻击力倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["PalDamageRateDefense", "帕鲁受伤倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["PlayerDamageRateAttack", "玩家攻击力倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["PlayerDamageRateDefense", "玩家受伤倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["PlayerStomachDecreaceRate", "玩家饱食度下降速度倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["PlayerStaminaDecreaceRate", "玩家耐力消耗倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["PlayerAutoHPRegeneRate", "玩家自然生命恢复倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["PlayerAutoHpRegeneRateInSleep", "玩家睡眠生命恢复倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["PalStomachDecreaceRate", "帕鲁饱食度下降速度倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["PalStaminaDecreaceRate", "帕鲁耐力消耗倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["PalAutoHPRegeneRate", "帕鲁自然生命恢复倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["PalAutoHpRegeneRateInSleep", "帕鲁在 Palbox 内生命恢复倍率", "number", { step: "any", min: 0.1, max: 10 }],
             ["bEnablePlayerToPlayerDamage", "玩家对战伤害", "bool"],
             ["bEnableFriendlyFire", "友军伤害", "bool"],
             ["bIsPvP", "PvP 模式", "bool"],
@@ -126,16 +151,18 @@ const configGroups = [
             ["RandomizerSeed", "随机化种子", "text"],
             ["bIsRandomizerPalLevelRandom", "随机化帕鲁等级", "bool"],
             ["DeathPenalty", "死亡掉落惩罚", "select", [["None", "无掉落"], ["Item", "掉落物品（保留装备）"], ["ItemAndEquipment", "掉落物品和装备"], ["All", "掉落物品、装备和队伍帕鲁"]]],
-            ["PalEggDefaultHatchingTime", "巨大帕鲁蛋孵化时间(时)", "number", { step: "0.5", min: 0, max: 240, hint: "其他尺寸的帕鲁蛋会按比例计算孵化时间。" }],
-            ["BuildObjectHpRate", "建筑生命倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["BuildObjectDamageRate", "建筑受伤倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["BuildObjectDeteriorationDamageRate", "建筑腐蚀倍率", "number", { step: "0.1", min: 0, max: 10, hint: "0 表示关闭腐蚀。" }],
-            ["CollectionObjectHpRate", "采集物生命倍率", "number", { step: "0.1", min: 0.1, max: 10 }],
-            ["CollectionObjectRespawnSpeedRate", "采集物重生间隔倍率", "number", { step: "0.1", min: 0.1, max: 10, hint: "控制重生间隔；数值越高，采集物重生越慢。" }],
+            ["PalEggDefaultHatchingTime", "巨大帕鲁蛋孵化时间(时)", "number", { step: "any", min: 0, max: 240, hint: "其他尺寸的帕鲁蛋会按比例计算孵化时间。" }],
+            ["BuildObjectHpRate", "建筑生命倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["BuildObjectDamageRate", "建筑受伤倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["BuildObjectDeteriorationDamageRate", "建筑腐蚀倍率", "number", { step: "any", min: 0, max: 10, hint: "0 表示关闭腐蚀。" }],
+            ["CollectionObjectHpRate", "采集物生命倍率", "number", { step: "any", min: 0.1, max: 10 }],
+            ["CollectionObjectRespawnSpeedRate", "采集物重生间隔倍率", "number", { step: "any", min: 0.1, max: 10, hint: "控制重生间隔；数值越高，采集物重生越慢。" }],
             ["BaseCampMaxNum", "据点最大数量", "number", { step: "1", min: 1, max: 512 }],
             ["BaseCampWorkerMaxNum", "每个据点的帕鲁上限", "number", { step: "1", min: 1, max: 50, hint: "官方上限为 50；调高会增加服务器性能压力。" }],
-            ["BaseCampMaxNumInGuild", "每个公会的据点上限", "number", { step: "1", min: 1, max: 512, hint: "官方文档建议不超过 10；为兼容已有服务器配置，面板允许更高值。调高会增加服务器性能压力。" }],
+            ["BaseCampMaxNumInGuild", "每个公会的据点上限", "number", { step: "1", min: 1, max: 512, hint: "官方上限为 10。面板为兼容旧配置可保留更高值。调高会增加服务器性能压力。" }],
             ["bBuildAreaLimit", "限制建筑区域", "bool"],
+            ["bAllowEnemyCampSpawnNearBaseCamp", "允许敌方营地在据点附近生成", "bool"],
+            ["EnablePredatorBossPal", "启用捕食者帕鲁", "bool"],
             ["bAllowGlobalPalboxExport", "允许全局 Palbox 导出", "bool"],
             ["bAllowGlobalPalboxImport", "允许全局 Palbox 导入", "bool"],
         ],
@@ -155,11 +182,10 @@ const configGroups = [
             ["bEnableFastTravel", "快速旅行", "bool"],
             ["bEnableFastTravelOnlyBaseCamp", "仅基地快速旅行", "bool"],
             ["bIsStartLocationSelectByMap", "地图选择出生点", "bool"],
-            ["bAllowClientMod", "允许客户端 MOD", "bool"],
             ["bEnableVoiceChat", "启用语音聊天", "bool"],
-            ["VoiceChatMaxVolumeDistance", "语音保持最大音量的距离", "number", { step: "100", min: 0, max: 100000 }],
-            ["VoiceChatZeroVolumeDistance", "语音音量降为零的距离", "number", { step: "100", min: 0, max: 100000 }],
-            ["DenyTechnologyList", "禁用科技列表", "text", { hint: "以英文逗号分隔科技 ID；留空表示不限制。" }],
+            ["VoiceChatMaxVolumeDistance", "语音保持最大音量的距离", "number", { step: "any", min: 0, max: 100000 }],
+            ["VoiceChatZeroVolumeDistance", "语音音量降为零的距离", "number", { step: "any", min: 0, max: 100000 }],
+            ["DenyTechnologyList", "禁用科技列表", "text", { hint: "用逗号分隔科技 ID，如 PALBOX, RepairBench。留空表示不限制。" }],
             ["bAllowEnhanceStat_Health", "允许强化生命", "bool"],
             ["bAllowEnhanceStat_Attack", "允许强化攻击", "bool"],
             ["bAllowEnhanceStat_Stamina", "允许强化体力", "bool"],
@@ -171,16 +197,16 @@ const configGroups = [
         icon: "✦",
         title: "掉落、复活与公会",
         fields: [
-            ["DropItemMaxNum", "掉落物上限", "number", { step: "100", min: 0, max: 10000, hint: "过高会增加服务器性能压力。" }],
-            ["DropItemMaxNum_UNKO", "特殊掉落物上限", "number", { step: "10", min: 0, max: 10000 }],
-            ["DropItemAliveMaxHours", "掉落物保留时间(时)", "number", { step: "0.1", min: 0.1, max: 240 }],
+            ["DropItemMaxNum", "掉落物上限", "number", { step: "1", min: 0, max: 10000, hint: "过高会增加服务器性能压力。" }],
+            ["DropItemMaxNum_UNKO", "特殊掉落物上限", "number", { step: "1", min: 0, max: 10000 }],
+            ["DropItemAliveMaxHours", "掉落物保留时间(时)", "number", { step: "any", min: 0.1, max: 240 }],
             ["SupplyDropSpan", "陨石与补给空投间隔(分)", "number", { step: "1", min: 1, max: 1440 }],
             ["bAutoResetGuildNoOnlinePlayers", "自动清理长期无人公会据点", "bool", { hint: "达到离线时限后，删除该公会的建筑和据点帕鲁。" }],
-            ["AutoResetGuildTimeNoOnlinePlayers", "无人公会据点清理时限(时)", "number", { step: "1", min: 0, max: 720 }],
+            ["AutoResetGuildTimeNoOnlinePlayers", "无人公会据点清理时限(时)", "number", { step: "any", min: 0, max: 720 }],
             ["GuildRejoinCooldownMinutes", "重新加入公会冷却(分)", "number", { step: "1", min: 0, max: 10080 }],
-            ["BlockRespawnTime", "死亡后复活冷却(秒)", "number", { step: "1", min: 0, max: 3600 }],
-            ["RespawnPenaltyDurationThreshold", "触发复活惩罚的存活时长阈值(秒)", "number", { step: "1", min: 0, max: 3600 }],
-            ["RespawnPenaltyTimeScale", "复活冷却倍率", "number", { step: "0.1", min: 0, max: 10 }],
+            ["BlockRespawnTime", "死亡后复活冷却(秒)", "number", { step: "any", min: 0, max: 3600 }],
+            ["RespawnPenaltyDurationThreshold", "触发复活惩罚的存活时长阈值(秒)", "number", { step: "any", min: 0, max: 3600 }],
+            ["RespawnPenaltyTimeScale", "复活冷却倍率", "number", { step: "any", min: 0, max: 10 }],
             ["bDisplayPvPItemNumOnWorldMap_BaseCamp", "地图显示据点 PvP 掉落数", "bool"],
             ["bDisplayPvPItemNumOnWorldMap_Player", "地图显示玩家 PvP 掉落数", "bool"],
             ["AdditionalDropItemWhenPlayerKillingInPvPMode", "PvP 击杀额外掉落物 ID", "text", { hint: "填写游戏物品 ID；仅在启用 PvP 额外掉落时生效。" }],
@@ -192,18 +218,17 @@ const configGroups = [
         icon: "⚙",
         title: "高级与性能",
         fields: [
-            ["PhysicsActiveDropItemMaxNum", "物理掉落物上限", "number", { step: "100", min: -1, max: 10000, hint: "-1 使用游戏默认值；调高会增加性能压力。" }],
-            ["MaxBuildingLimitNum", "每名玩家建筑数量上限", "number", { step: "100", min: 0, max: 100000, hint: "0 表示不限制；过高会增加性能压力。" }],
-            ["ServerReplicatePawnCullDistance", "帕鲁同步距离(cm)", "number", { step: "500", min: 5000, max: 15000, hint: "官方支持 5000 - 15000；较高数值会增加网络与 CPU 压力。" }],
-            ["ItemContainerForceMarkDirtyInterval", "容器同步间隔(秒)", "number", { step: "0.1", min: 0.1, max: 60, hint: "较低数值会增加服务器负载。" }],
-            ["PlayerDataPalStorageUpdateCheckTickInterval", "帕鲁仓库检查间隔(秒)", "number", { step: "0.1", min: 0.1, max: 60, hint: "较低数值会增加服务器负载。" }],
-            ["AutoTransferMasterCheckIntervalSeconds", "公会会长转移检查间隔(秒)", "number", { step: "60", min: 60, max: 604800 }],
+            ["PhysicsActiveDropItemMaxNum", "物理掉落物上限", "number", { step: "1", min: -1, max: 10000, hint: "-1 使用游戏默认值；调高会增加性能压力。" }],
+            ["MaxBuildingLimitNum", "建筑数量上限", "number", { step: "1", min: 0, max: 100000, hint: "0 表示不限制。过高会增加性能压力。" }],
+            ["MaxBuildingLimitNumPerPlayer", "每名玩家建筑数量上限", "number", { step: "1", min: 0, hint: "0 表示不限制每名玩家的建筑数。" }],
+            ["ServerReplicatePawnCullDistance", "帕鲁同步距离(cm)", "number", { step: "any", min: 5000, max: 15000, hint: "官方支持 5000 - 15000；较高数值会增加网络与 CPU 压力。" }],
+            ["ItemContainerForceMarkDirtyInterval", "容器同步间隔(秒)", "number", { step: "any", min: 0.1, max: 60, hint: "较低数值会增加服务器负载。" }],
+            ["PlayerDataPalStorageUpdateCheckTickInterval", "帕鲁仓库检查间隔(秒)", "number", { step: "any", min: 0.1, max: 60, hint: "较低数值会增加服务器负载。" }],
+            ["AutoTransferMasterCheckIntervalSeconds", "公会会长转移检查间隔(秒)", "number", { step: "any", min: 60, max: 604800 }],
             ["AutoTransferMasterThresholdDays", "公会会长自动转移阈值(天)", "number", { step: "1", min: 0, max: 365 }],
             ["MaxGuildsPerFrame", "每帧处理公会数", "number", { step: "1", min: 1, max: 1000, hint: "较高数值会增加 CPU 压力。" }],
             ["BuildingNameDisplayCacheTTLSeconds", "建筑名称缓存时间(秒)", "number", { step: "1", min: 0, max: 3600 }],
             ["bEnableBuildingPlayerUIdDisplay", "显示建筑所属玩家 ID", "bool"],
-            ["RESTAPIEnabled", "启用 REST API", "bool"],
-            ["RESTAPIPort", "REST API 端口", "number", { step: "1", min: 1024, max: 65535, hint: "仅修改游戏 REST API 端口，不会修改 Docker 发布端口。" }],
         ],
     },
 ];
@@ -270,6 +295,16 @@ const configDefaults = {
     ItemWeightRate: "1.000000",
     CoopPlayerMaxNum: "4",
     ServerName: "Default Palworld Server",
+    ServerPlayerMaxNum: "32",
+    CrossplayPlatforms: "(Steam,Xbox,PS5,Mac)",
+    PublicIP: "",
+    Region: "",
+    LogFormatType: "Text",
+    bUseAuth: "True",
+    BanListURL: "https://b.palworldgame.com/api/banlist.txt",
+    bAllowEnemyCampSpawnNearBaseCamp: "False",
+    FishingDifficultyRate: "1.000000",
+    MaxBuildingLimitNumPerPlayer: "0",
     ServerDescription: "",
     ServerPassword: "",
     bAllowClientMod: "True",
@@ -323,7 +358,9 @@ const booleanFields = new Set(configGroups.flatMap(group =>
     group.fields.filter(([, , type]) => type === "bool").map(([key]) => key)
 ));
 
-const stringFields = new Set(["ServerName", "ServerDescription", "ServerPassword", "AdminPassword", "RandomizerSeed", "DenyTechnologyList", "AdditionalDropItemWhenPlayerKillingInPvPMode"]);
+const stringFields = new Set(configGroups.flatMap(group =>
+    group.fields.filter(([, , type]) => type === "text" || type === "password").map(([key]) => key)
+));
 
 function stripQuotes(value) {
     const text = String(value ?? "");
@@ -335,6 +372,11 @@ function stripQuotes(value) {
 
 function normalizeSubmitValue(key, value) {
     const text = stripQuotes(value);
+    if (key === "DenyTechnologyList" || key === "CrossplayPlatforms") {
+        const list = text.trim().replace(/^\((.*)\)$/, "$1").replaceAll("，", ",");
+        const items = list.split(",").map(item => stripQuotes(item.trim())).filter(Boolean);
+        return [...new Set(items)].join(",");
+    }
     if (stringFields.has(key)) return text;
     const trimmed = String(value ?? "").trim();
     if (booleanFields.has(key)) {
@@ -702,21 +744,8 @@ function updateUploadLimit(kind, data) {
     }
 }
 
-function flashMetric(id, nextValue) {
-    const element = $(`#${id}`);
-    if (!element) return;
-    const previous = state.lastMetricValues[id];
-    state.lastMetricValues[id] = nextValue;
-    if (previous === undefined || previous === nextValue || effectiveMotion() === "off") return;
-    const card = element.closest(".cockpit-card, .system-card, .server-chip");
-    if (!card) return;
-    card.classList.remove("is-flashing");
-    void card.offsetWidth;
-    card.classList.add("is-flashing");
-}
-
 function effectiveMotion() {
-    return systemReducedMotion.matches ? "off" : state.motion;
+    return systemReducedMotion.matches ? "off" : "luxe";
 }
 
 function resolvedTheme() {
@@ -731,20 +760,16 @@ function applyPreferences() {
     document.body.dataset.theme = theme;
     document.body.dataset.motion = motion;
     $("#themeSelect") && ($("#themeSelect").value = state.theme);
-    $("#motionSelect") && ($("#motionSelect").value = state.motion);
     if (motion === "off") $(".tabs")?.classList.remove("is-travelling");
+    const nextTheme = theme === "dark" ? "切换到浅色" : "切换到深色";
+    $("#themeShortcut").title = nextTheme;
+    $("#themeShortcut").setAttribute("aria-label", nextTheme);
     if (themeChanged && state.systemHistory.length) renderSystemCharts();
 }
 
 function setTheme(value) {
     state.theme = value;
-    localStorage.setItem("palworld-panel-theme", value);
-    applyPreferences();
-}
-
-function setMotion(value) {
-    state.motion = value;
-    localStorage.setItem("palworld-panel-motion", value);
+    preference("theme", value);
     applyPreferences();
 }
 
@@ -792,53 +817,137 @@ async function api(path, options = {}) {
     }
 }
 
+const mobileLayout = window.matchMedia("(max-width: 960px)");
+const transparencyMedia = window.matchMedia("(prefers-reduced-transparency: reduce)");
+
+function applyTransparency() {
+    const opaque = state.opaque ?? transparencyMedia.matches;
+    document.body.toggleAttribute("data-opaque", opaque);
+    $("#reduceTransparency").checked = opaque;
+}
+
+function openNavigation(open, restoreFocus = true) {
+    const show = mobileLayout.matches && open;
+    document.body.classList.toggle("nav-open", show);
+    $("#morePages").setAttribute("aria-expanded", String(show));
+    $(".workspace").inert = show;
+    $(".phone-dock").inert = show;
+    if (show) {
+        $(".preferences").open = false;
+        updateTabIndicator({ reveal: true });
+        $(".tab-button.is-active").focus({ preventScroll: true });
+    } else if (restoreFocus && mobileLayout.matches) {
+        $(".phone-dock [aria-current]").focus({ preventScroll: true });
+    }
+}
+
+function highlightPhoneTab(tab) {
+    const items = $$(".phone-dock button");
+    const item = items.find(button => button.dataset.page === tab) || $("#morePages");
+    for (const button of items) {
+        if (button === item) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+    }
+    $(".phone-dock").style.setProperty("--index", items.indexOf(item));
+}
+
+function bindWorkspace() {
+    const prefs = $(".preferences");
+    const trigger = prefs.querySelector("summary");
+    $("#themeShortcut").addEventListener("click", () => setTheme(resolvedTheme() === "dark" ? "light" : "dark"));
+    $("#reduceTransparency").addEventListener("change", event => {
+        state.opaque = event.target.checked;
+        preference("opaque", state.opaque);
+        applyTransparency();
+    });
+    transparencyMedia.addEventListener("change", applyTransparency);
+    applyTransparency();
+    document.addEventListener("pointerdown", event => {
+        if (prefs.open && !prefs.contains(event.target)) prefs.open = false;
+    });
+    document.addEventListener("focusin", event => {
+        if (prefs.open && !prefs.contains(event.target)) prefs.open = false;
+    });
+    document.addEventListener("keydown", event => {
+        if (event.key !== "Escape") return;
+        if (prefs.open) {
+            prefs.open = false;
+            trigger.focus();
+        }
+        if (document.body.classList.contains("nav-open")) openNavigation(false);
+    });
+    $("#morePages").addEventListener("click", () => openNavigation(true));
+    $(".nav-curtain").addEventListener("click", () => openNavigation(false));
+    $(".close-nav").addEventListener("click", () => openNavigation(false));
+    mobileLayout.addEventListener("change", () => {
+        if (document.body.classList.contains("nav-open")) openNavigation(false, false);
+        updateTabIndicator({ reveal: true });
+    });
+    for (const button of $$("[data-page]")) {
+        button.addEventListener("click", () => {
+            switchTab(button.dataset.page);
+            if (button.closest(".phone-dock")) window.scrollTo({ top: 0, behavior: "instant" });
+        });
+    }
+    $("#copyWorld").addEventListener("click", async () => {
+        const code = $("#dashboardSaveWorld");
+        try {
+            await navigator.clipboard.writeText(code.textContent);
+            showToast("已复制世界 ID", "success");
+        } catch {
+            const range = document.createRange();
+            range.selectNodeContents(code);
+            const selection = getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            showToast("已选中世界 ID，可手动复制", "info");
+        }
+    });
+    for (const button of $$("[data-metric], [data-series]")) {
+        button.addEventListener("click", () => {
+            const key = button.dataset.metric || button.dataset.series;
+            if (key === "players") return switchTab("players");
+            state.series = key;
+            $$(".chart-options button").forEach(option => option.classList.toggle("is-active", option.dataset.series === key));
+            renderSystemCharts();
+            if (button.dataset.metric && mobileLayout.matches) {
+                $(".telemetry").scrollIntoView({ block: "nearest", behavior: effectiveMotion() === "off" ? "instant" : "smooth" });
+            }
+        });
+    }
+    const plot = $("#systemChart");
+    plot.addEventListener("pointermove", event => {
+        const bounds = plot.getBoundingClientRect();
+        renderSystemCharts(event.clientX - bounds.left);
+    });
+    plot.addEventListener("pointerleave", () => renderSystemCharts());
+    plot.addEventListener("pointercancel", () => renderSystemCharts());
+    new ResizeObserver(() => renderSystemCharts()).observe(plot);
+}
+
 function updateTabIndicator({ animate = false, reveal = false } = {}) {
-    const tabs = $(".tabs");
-    const active = tabs?.querySelector(".tab-button.is-active");
-    if (!active) return;
-    const start = active.offsetLeft;
-    const width = active.offsetWidth;
-    const motion = effectiveMotion();
-
-    if (animate && motion !== "off") {
+    const list = $(".tabs");
+    const active = list.querySelector(".tab-button.is-active");
+    if (!active?.offsetWidth) return;
+    if (animate && effectiveMotion() !== "off") {
         clearTimeout(state.tabLensTimer);
-        tabs.classList.add("is-travelling");
-        state.tabLensTimer = setTimeout(() => tabs.classList.remove("is-travelling"), 450);
+        list.classList.add("is-travelling");
+        state.tabLensTimer = setTimeout(() => list.classList.remove("is-travelling"), 450);
     }
-    tabs.style.setProperty("--tab-x", `${start}px`);
-    tabs.style.setProperty("--tab-w", `${width}px`);
-    tabs.classList.add("has-indicator");
-
+    const { offsetTop: top, offsetLeft: left, offsetHeight: height, offsetWidth: width } = active;
+    list.style.setProperty("--tab-x", left + "px");
+    list.style.setProperty("--tab-y", top + "px");
+    list.style.setProperty("--tab-h", height + "px");
+    list.style.setProperty("--tab-w", width + "px");
+    list.classList.add("has-indicator");
     if (!reveal) return;
-    const inset = Number.parseFloat(getComputedStyle(tabs).paddingInlineStart) || 0;
-    const left = tabs.scrollLeft;
-    const right = left + tabs.clientWidth;
-    const behavior = animate && motion === "luxe" ? "smooth" : "instant";
-    if (start < left + inset) {
-        tabs.scrollTo({ left: start - inset, behavior });
-    } else if (start + width > right - inset) {
-        tabs.scrollTo({ left: start + width + inset - tabs.clientWidth, behavior });
-    }
-}
-
-function setRing(id, percent, label) {
-    const ring = $(`#${id}`);
-    if (!ring) return;
-    const value = Math.max(0, Math.min(100, Number(percent || 0)));
-    ring.style.setProperty("--value", value.toFixed(1));
-    const text = ring.querySelector("span");
-    if (text) text.textContent = label || `${Math.round(value)}%`;
-}
-
-function setUsageCard(id, percent) {
-    const card = $(`#${id}`)?.closest(".system-card");
-    if (!card) return;
-    const value = Math.max(0, Math.min(100, Number(percent || 0)));
-    card.style.setProperty("--usage", `${value}%`);
+    const min = top + height - list.clientHeight;
+    const target = Math.max(min, Math.min(list.scrollTop, top));
+    if (target !== list.scrollTop) list.scrollTo({ top: target, behavior: animate && effectiveMotion() === "luxe" ? "smooth" : "instant" });
 }
 
 function handleTabKeydown(event, index, tabs) {
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    const step = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : ["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 0;
     let next = null;
     if (step) next = (index + step + tabs.length) % tabs.length;
     else if (event.key === "Home") next = 0;
@@ -846,7 +955,7 @@ function handleTabKeydown(event, index, tabs) {
     if (next === null) return;
     event.preventDefault();
     tabs[next].focus({ preventScroll: true });
-    tabs[next].click();
+    switchTab(tabs[next].dataset.tab);
 }
 
 function enhanceTabs() {
@@ -857,6 +966,7 @@ function enhanceTabs() {
     const list = $(".tabs");
     if (!list) return;
     list.setAttribute("role", "tablist");
+    list.setAttribute("aria-orientation", "vertical");
     const lensObserver = new ResizeObserver(() => updateTabIndicator());
     lensObserver.observe(list);
     tabs.forEach((button, index) => {
@@ -888,6 +998,7 @@ function switchTab(tab) {
     if (!nextPanel) return;
 
     state.currentTab = tab;
+    highlightPhoneTab(tab);
     $$(".tab-button").forEach((button) => {
         const active = button.dataset.tab === tab;
         button.classList.toggle("is-active", active);
@@ -906,6 +1017,10 @@ function switchTab(tab) {
     });
     if (window.scrollY) window.scrollTo({ top: 0, behavior: "instant" });
 
+    if (tab === "dashboard") {
+        renderSystemCharts();
+        refreshAll();
+    }
     if (tab === "config") {
         if (state.configDirty) {
             setMessage($("#configMsg"), "保留了尚未保存的配置改动。", "warn");
@@ -960,22 +1075,27 @@ function renderStatus(data) {
 
     setStatusBadge(statusText, statusClass);
 
-    const gameVersion = info.game_version || "-";
-    const gamePort = info.port || "-";
-    const playerCount = playerCountAvailable ? `${playerTotal} / ${maxPlayers}` : "玩家列表不可用";
+    const available = value => value && value !== "N/A" && value !== "-";
+    for (const [id, value] of [["gameVersion", info.game_version], ["gamePort", info.port]]) {
+        const el = $("#" + id);
+        el.parentElement.hidden = !available(value);
+        el.textContent = value || "";
+    }
     const maxPlayerNumber = Math.max(0, Number(maxPlayers || 0));
     const playerPercent = playerCountAvailable && maxPlayerNumber ? (playerTotal / maxPlayerNumber) * 100 : 0;
-    $("#gameVersion").textContent = gameVersion;
-    $("#gamePort").textContent = gamePort;
-    $("#cockpitStatus") && ($("#cockpitStatus").textContent = statusText);
-    $("#cockpitBackend") && ($("#cockpitBackend").textContent = `后端：${status.backend === "docker" ? "Docker" : "systemd"}`);
-    $("#playerRingCount") && ($("#playerRingCount").textContent = playerCount);
-    $("#playerRingValue") && ($("#playerRingValue").textContent = playerCountAvailable ? `${Math.round(playerPercent)}%` : "-");
-    setRing("playerRing", playerPercent);
-    $("#serverName").textContent = info.server_name || "-";
+    renderMetric("playerRingCount", playerCountAvailable ? playerTotal : null, " / " + maxPlayers, playerPercent);
+    $("#playerDetail").textContent = !playerCountAvailable ? "列表不可用"
+        : maxPlayerNumber ? "剩余 " + Math.max(0, maxPlayerNumber - playerTotal) + " 个名额" : "人数上限未知";
+    $("#serverName").textContent = available(info.server_name) ? info.server_name : "Palworld 服务器";
     $("#serverDesc").textContent = dockerPending ? (status.message || "Docker 正在准备 Palworld 服务端") : (info.server_description || "暂无服务器描述");
-    const backendText = status.backend === "docker" ? "Docker" : "systemd";
-    $("#serverUptime").textContent = status.start_time ? `模式：${backendText} · 启动时间：${status.start_time}` : `模式：${backendText}`;
+    $("#cockpitBackend").textContent = status.backend === "docker" ? "Docker" : "systemd";
+    const started = Date.parse(status.start_time);
+    const elapsed = $("#serverUptime");
+    elapsed.title = status.start_time ? "启动时间 " + formatAuditTime(status.start_time) : "";
+    elapsed.textContent = Number.isFinite(started) && status.running
+        ? (Date.now() - started < 60000 ? "刚刚启动" : "已运行 " + formatDuration((Date.now() - started) / 1000))
+        : status.start_time && status.running ? formatAuditTime(status.start_time) : "";
+    elapsed.parentElement.hidden = !elapsed.textContent;
     $("#playerCountBadge").textContent = playerCountAvailable ? `${playerTotal} 人` : "不可用";
     $("#playerSourceBadge").textContent = playerSourceLabels[playerSource] || "不可用";
 
@@ -1012,102 +1132,158 @@ function formatDuration(seconds) {
     return `${minutes} 分钟`;
 }
 
-function appendSystemHistory(system) {
-    const memory = system.memory || {};
-    const disk = system.disk || {};
-    const load = Array.isArray(system.load) ? system.load : [];
-    state.systemHistory.push({
-        ts: Date.now(),
-        cpu: Number(system.cpu_percent || 0),
-        memory: Number(memory.percent || 0),
-        disk: Number(disk.percent || 0),
-        load: Number(load[0] || 0),
+const trendKey = "palworld-system-history";
+const trendWindow = 5 * 60_000;
+const clockFormat = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+
+function recordSystemSample(system) {
+    const now = Date.now();
+    // Only keep measurements taken in this tab. A reload should not clear a
+    // short trend, and an idle or disconnected session should not draw a bridge.
+    if (!state.systemHistory.length) {
+        try {
+            const previous = JSON.parse(sessionStorage.getItem(trendKey));
+            if (Array.isArray(previous) && previous.every(row => Number.isFinite(row?.ts))) {
+                state.systemHistory = previous;
+            }
+        } catch { /* Storage is optional. */ }
+    }
+    const history = state.systemHistory.filter(row => row.ts > now - trendWindow && row.ts < now);
+    const age = now - history.at(-1)?.ts;
+    if (age > 20000) history.length = 0;
+    if (age < 1500) history.pop();
+    history.push({
+        ts: now, cpu: system.cpu_percent, memory: system.memory?.percent,
+        disk: system.disk?.percent, load: system.load?.[0],
     });
-    state.systemHistory = state.systemHistory.slice(-30);
+    state.systemHistory = history;
+    try { sessionStorage.setItem(trendKey, JSON.stringify(history)); } catch { /* Private browsing. */ }
 }
 
-function drawTrendChart(canvas, values, color, gridColor, maxValue = 100) {
-    if (!canvas || !canvas.getContext) return;
+function renderSystemCharts(pointerX) {
+    const canvas = $("#systemChart");
+    if (!canvas || !canvas.clientWidth || !state.systemHistory.length) return;
     const ctx = canvas.getContext("2d");
-    const rect = canvas.getBoundingClientRect();
+    if (!ctx) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    // A hidden tab reports rect.width === 0. Falling back to canvas.width
-    // there is poison: canvas.width is already multiplied by dpr, so every
-    // refresh while the tab is hidden doubled the backing store (440x144 ->
-    // 7040x2304 after four passes). Divide it back out instead.
-    const width = Math.max(160, Math.round(rect.width || canvas.width / dpr || 220));
-    const height = Math.max(58, Math.round(rect.height || canvas.height / dpr || 72));
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
+    const width = canvas.clientWidth || canvas.width / dpr;
+    const height = canvas.clientHeight || canvas.height / dpr;
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-
-    const padding = 8;
-    const plotWidth = width - padding * 2;
-    const plotHeight = height - padding * 2;
-    const scaleMax = Math.max(1, maxValue);
-
-    ctx.strokeStyle = gridColor;
+    const key = state.series;
+    const history = state.systemHistory.filter(row => Number.isFinite(row[key]));
+    const tooltip = $("#chartTooltip");
+    tooltip.hidden = true;
+    const label = key === "load" ? "1 分钟负载" : $(".chart-options .is-active").textContent;
+    const unit = key === "load" ? "" : "%";
+    const summary = $("#trendSummary");
+    if (!history.length) {
+        summary.textContent = "暂无数据";
+        canvas.setAttribute("aria-label", label + "暂无数据");
+        return;
+    }
+    const style = getComputedStyle(canvas);
+    const token = name => style.getPropertyValue(name).trim();
+    const color = token("--chart-" + key);
+    const text = token("--subtle");
+    const step = key === "load" ? .25 : 5;
+    const min = Math.min(...history.map(row => row[key]));
+    const max = Math.max(...history.map(row => row[key]));
+    const top = Math.ceil(Math.max(max + step * .16, step * 2) / step) * step;
+    const limit = key === "load" ? top : Math.min(100, top);
+    const left = 38, right = width - 9, bottom = height - 24;
+    const first = history[0].ts, last = history.at(-1).ts;
+    const format = val => Number(val.toFixed(2)) + unit;
+    summary.textContent = history.length > 1 ? "最低 " + format(min) + "  ·  最高 " + format(max) : "正在采样";
+    canvas.setAttribute("aria-label", label + "趋势，当前 " + format(history.at(-1)[key]) + "，" + summary.textContent);
+    ctx.fillStyle = text;
+    ctx.font = "11px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.strokeStyle = token("--chart-grid");
     ctx.lineWidth = 1;
-    [0.25, 0.5, 0.75].forEach((ratio) => {
-        const y = padding + plotHeight * ratio;
+    ctx.setLineDash([3, 4]);
+    for (let i = 0; i <= 4; i++) {
+        const y = Math.round(9 + (bottom - 9) * i / 4) + .5;
+        if (i % 2 === 0) ctx.fillText(format(limit * (1 - i / 4)), 0, y);
         ctx.beginPath();
-        ctx.moveTo(padding, y);
-        ctx.lineTo(width - padding, y);
+        ctx.moveTo(left, y);
+        ctx.lineTo(right, y);
         ctx.stroke();
-    });
-
-    if (!values.length) return;
-    const coords = values.map((value, index) => {
-        const x = padding + (values.length === 1 ? plotWidth : (index / (values.length - 1)) * plotWidth);
-        const y = padding + plotHeight - (Math.max(0, Math.min(value, scaleMax)) / scaleMax) * plotHeight;
-        return [x, y];
-    });
-
-    const gradient = ctx.createLinearGradient(0, padding, 0, height - padding);
+    }
+    ctx.setLineDash([]);
+    const points = history.map(row => ({
+        x: last === first ? right : left + (row.ts - first) / (last - first) * (right - left),
+        y: bottom - (bottom - 9) * Math.min(1, row[key] / limit), row,
+    }));
+    const labels = Math.min(width < 390 ? 3 : 5, history.length);
+    for (let i = 0; i < labels; i++) {
+        const fraction = labels === 1 ? 1 : i / (labels - 1);
+        ctx.textAlign = fraction === 1 ? "right" : fraction === 0 ? "left" : "center";
+        ctx.fillText(clockFormat.format(first + fraction * (last - first)), left + fraction * (right - left), height - 6);
+    }
+    const line = new Path2D();
+    for (const [i, point] of points.entries()) {
+        if (!i) line.moveTo(point.x, point.y);
+        else {
+            const prev = points[i - 1];
+            const mid = (prev.x + point.x) / 2;
+            line.bezierCurveTo(mid, prev.y, mid, point.y, point.x, point.y);
+        }
+    }
+    const fill = new Path2D(line);
+    fill.lineTo(right, bottom);
+    fill.lineTo(left, bottom);
+    fill.closePath();
+    const gradient = ctx.createLinearGradient(0, 0, 0, bottom);
     gradient.addColorStop(0, color);
-    gradient.addColorStop(1, "transparent");
-    ctx.beginPath();
-    coords.forEach(([x, y], index) => {
-        if (index === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-    });
-    ctx.lineTo(coords[coords.length - 1][0], height - padding);
-    ctx.lineTo(coords[0][0], height - padding);
-    ctx.closePath();
+    gradient.addColorStop(1, color + "00");
     ctx.fillStyle = gradient;
-    ctx.globalAlpha = 0.18;
-    ctx.fill();
+    ctx.globalAlpha = .36;
+    if (points.length > 1) ctx.fill(fill);
     ctx.globalAlpha = 1;
-
-    ctx.beginPath();
-    coords.forEach(([x, y], index) => {
-        if (index === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-    });
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.stroke();
-
-    const [lastX, lastY] = coords.at(-1);
-    ctx.beginPath();
-    ctx.arc(lastX, lastY, 2.5, 0, 2 * Math.PI);
+    ctx.lineWidth = 2.5;
+    ctx.stroke(line);
+    let point = points.at(-1);
+    if (Number.isFinite(pointerX)) {
+        point = points.reduce((best, item) => Math.abs(item.x - pointerX) < Math.abs(best.x - pointerX) ? item : best);
+        ctx.beginPath();
+        ctx.moveTo(point.x, 8);
+        ctx.lineTo(point.x, bottom);
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        tooltip.textContent = clockFormat.format(point.row.ts) + " · " + format(point.row[key]);
+        tooltip.hidden = false;
+        const half = tooltip.offsetWidth / 2;
+        tooltip.style.left = Math.min(width - half, Math.max(half, point.x)) + "px";
+        tooltip.style.top = (point.y < 52 ? point.y + 12 : point.y - 46) + "px";
+    }
     ctx.fillStyle = color;
-    ctx.fill();
+    for (const r of [8, 4]) {
+        ctx.globalAlpha = r === 8 ? .27 : 1;
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, r, 0, 2 * Math.PI);
+        ctx.fill();
+    }
 }
 
-function renderSystemCharts() {
-    const history = state.systemHistory;
-    const loadMax = Math.max(1, ...history.map((item) => item.load)) * 1.2;
-    const theme = getComputedStyle(document.body);
-    const color = (token, fallback) => theme.getPropertyValue(token).trim() || fallback;
-    const grid = color("--chart-grid", "rgba(113, 127, 149, 0.25)");
-    drawTrendChart($("#systemCpuChart"), history.map((item) => item.cpu), color("--chart-cpu", "#2f6fed"), grid);
-    drawTrendChart($("#systemMemoryChart"), history.map((item) => item.memory), color("--chart-memory", "#087f77"), grid);
-    drawTrendChart($("#systemDiskChart"), history.map((item) => item.disk), color("--chart-disk", "#278152"), grid);
-    drawTrendChart($("#systemLoadChart"), history.map((item) => item.load), color("--chart-load", "#a9610b"), grid, loadMax);
+function renderMetric(id, value, unit, percent) {
+    const el = $("#" + id);
+    el.textContent = value ?? "—";
+    if (unit && value != null) {
+        const suffix = document.createElement("span");
+        suffix.textContent = unit;
+        el.append(suffix);
+    }
+    const metric = el.closest(".metric");
+    const fill = Math.max(0, Math.min(100, Number(percent) || 0));
+    metric.style.setProperty("--value", fill);
+    metric.toggleAttribute("data-empty", !fill);
 }
 
 function renderSystem(data) {
@@ -1115,33 +1291,18 @@ function renderSystem(data) {
     const memory = system.memory || {};
     const disk = system.disk || {};
     const load = Array.isArray(system.load) ? system.load : [];
-    const cpu = system.cpu_percent;
-    const memoryPercent = memory.percent;
-    const diskPercent = disk.percent;
-
-    $("#systemCpu").textContent = cpu == null ? "-" : `${cpu}%`;
-    $("#systemLoad").textContent = `负载：${load.length ? load.join(" / ") : "-"}`;
-    $("#systemMemory").textContent = memoryPercent == null ? "-" : `${memoryPercent}%`;
-    $("#systemMemoryDetail").textContent = `${formatBytes(memory.used)} / ${formatBytes(memory.total)}`;
-    $("#systemDisk").textContent = diskPercent == null ? "-" : `${diskPercent}%`;
-    $("#systemDiskDetail").textContent = `${formatBytes(disk.used)} / ${formatBytes(disk.total)}`;
-    $("#systemUptime").textContent = formatDuration(system.uptime_seconds);
-    $("#systemUpdated").textContent = `已刷新：${new Date().toLocaleTimeString()}`;
-    setUsageCard("systemCpu", cpu);
-    setUsageCard("systemMemory", memoryPercent);
-    setUsageCard("systemDisk", diskPercent);
-    setUsageCard("systemUptime", 100);
-    setRing("cpuRing", Number(cpu || 0), cpu == null ? "-" : `${Math.round(Number(cpu))}%`);
-    $("#cpuRingText") && ($("#cpuRingText").textContent = cpu == null ? "-" : `${cpu}%`);
-    $("#cpuRingLoad") && ($("#cpuRingLoad").textContent = `负载：${load.length ? load.join(" / ") : "-"}`);
-
-    appendSystemHistory(system);
+    renderMetric("systemCpu", system.cpu_percent, "%", system.cpu_percent);
+    renderMetric("systemMemory", memory.percent, "%", memory.percent);
+    renderMetric("systemDisk", disk.percent, "%", disk.percent);
+    $("#systemLoad").textContent = load.length ? "负载 " + load[0] : "负载不可用";
+    $("#systemLoad").title = "1 / 5 / 15 分钟负载 " + load.join(" / ");
+    for (const [id, stat] of [["systemMemoryDetail", memory], ["systemDiskDetail", disk]]) {
+        $("#" + id).textContent = formatBytes(stat.used) + " / " + formatBytes(stat.total);
+    }
+    $("#systemUptime").textContent = system.uptime_seconds == null ? "—" : formatDuration(system.uptime_seconds);
+    $("#systemUpdated").textContent = clockFormat.format(Date.now()) + " 更新";
+    recordSystemSample(system);
     renderSystemCharts();
-
-    flashMetric("systemCpu", $("#systemCpu").textContent);
-    flashMetric("systemMemory", $("#systemMemory").textContent);
-    flashMetric("systemDisk", $("#systemDisk").textContent);
-    flashMetric("systemUptime", $("#systemUptime").textContent);
 }
 
 async function refreshSystem() {
@@ -1157,6 +1318,7 @@ async function refreshSystem() {
 }
 
 function updateActionButtons(isRunning, containerRunning = false) {
+    if (state.loadingAction) return;
     const startButton = $('[data-action="start"]');
     const restartButton = $('[data-action="restart"]');
     const stopButton = $('[data-action="stop"]');
@@ -1454,7 +1616,7 @@ const updateStepLabels = {
     stop: "停止服务",
     update: "SteamCMD 更新",
     permissions: "修复权限",
-    start: "启动服务",
+    start: "恢复服务状态",
     complete: "完成",
     failed: "失败",
 };
@@ -1471,29 +1633,28 @@ function renderUpdateStatus(status = {}) {
     $("#updateLocalBuild").textContent = status.local_buildid ? `Build ${status.local_buildid}` : "Build -";
     $("#updateLatestManifest").textContent = shortManifest(status.latest_manifest);
     $("#updateCheckedAt").textContent = status.checked_at ? `检查于 ${formatAuditTime(status.checked_at)}` : "尚未检查";
-    $("#updateAvailability").textContent = status.running
-        ? "更新进行中"
-        : status.update_available
-            ? "发现新版本"
-            : status.success === false
-                ? "上次失败"
-                : "已是最新";
+    const updating = status.running || status.service_active;
+    const latest = Boolean(status.local_manifest && status.latest_manifest === status.local_manifest);
+    let availability = status.checked_at ? "未能确认版本" : "尚未检查";
+    if (updating) availability = "更新进行中";
+    else if (status.success === false) availability = "上次失败";
+    else if (status.repair_required) availability = "需要校验";
+    else if (status.update_available) availability = "发现新版本";
+    else if (latest) availability = "已是最新";
+    $("#updateAvailability").textContent = availability;
     $("#updateAutoState").textContent = dockerMode ? "Docker Compose 模式 · 自动检测关闭" : `自动更新 ${status.auto_update_enabled ? "开启" : "关闭"} · 倒计时 ${status.warn_minutes || 0} 分钟`;
     $("#updateServiceState").textContent = dockerMode ? "容器触发" : status.service_active ? "运行中" : "空闲";
-    $("#updateTimerState").textContent = dockerMode ? "重启 Palworld 容器后自动 validate" : `Timer ${status.timer_active ? "已启用" : "未启用"}`;
+    $("#updateTimerState").textContent = dockerMode ? "手动检查，按需更新" : `Timer ${status.timer_active ? "已启用" : "未启用"}`;
 
     const applyButton = $("#applyUpdateBtn");
     if (applyButton) {
-        const canApply = Boolean(status.update_available) && !status.running && !status.service_active;
+        const canApply = Boolean(status.update_available) && !updating;
         applyButton.disabled = !canApply;
-        applyButton.textContent = status.running || status.service_active
-            ? "更新进行中"
-            : status.update_available
-                ? dockerMode ? "重启容器更新" : "立即后台更新"
-                : status.checked_at
-                    ? "已是最新"
-                    : "先检查更新";
-        applyButton.title = canApply ? "启动后台更新流程" : "没有检测到新版本时不会启动后台更新";
+        let action = latest && status.success ? "已是最新" : "先检查更新";
+        if (updating) action = "更新进行中";
+        else if (canApply) action = status.repair_required ? "校验并修复" : "立即后台更新";
+        applyButton.textContent = action;
+        applyButton.title = canApply ? action : availability;
     }
 
     const steps = Array.isArray(status.steps) ? status.steps : [];
@@ -1570,24 +1731,32 @@ async function applyUpdateNow() {
         setMessage($("#updateMsg"), "当前没有检测到可用更新，请先点击检查更新。", "info");
         return;
     }
+    const docker = state.updateStatus.backend === "docker";
+    const repair = state.updateStatus.repair_required;
+    const operation = repair ? "校验并修复" : "更新";
     const confirmed = await openDialog({
-        eyebrow: "Auto Update",
-        title: "确认后台更新 Palworld",
-        text: "如果检测到新版本，后台会广播倒计时、保存、备份、停止 Palworld、更新并重新启动。有人在线也会在倒计时结束后强制更新。",
-        submitText: "启动后台更新",
+        eyebrow: "SteamCMD",
+        title: `确认${operation} Palworld`,
+        text: (docker ? "运行中的服务器会立即保存世界并停服，不会广播倒计时。" : "运行中的服务器将按配置通知玩家、保存世界并停服。")
+            + `面板会先备份已有存档，再通过 SteamCMD ${operation}文件。完成后恢复原来的开关服状态。`,
+        submitText: `开始${operation}`,
         danger: true,
     });
     if (!confirmed) return;
 
     const button = $("#applyUpdateBtn");
     if (button) button.classList.add("is-busy");
-    openProgressDialog("Palworld 后台更新", ["检测版本", "通知玩家", "保存世界", "停止服务", "备份存档", "SteamCMD 更新", "修复权限", "启动服务", "完成"], "更新会在 systemd 后台执行，面板会持续读取进度。");
+    const steps = docker
+        ? ["detect", "save", "stop", "backup", "update", "start", "complete"]
+        : ["detect", "notify", "save", "stop", "backup", "update", "permissions", "start", "complete"];
+    openProgressDialog(`Palworld ${operation}`, steps.map(name => updateStepLabels[name]),
+        docker ? "游戏容器将运行 SteamCMD，完成后面板会核对版本和运行状态。" : "更新会在 systemd 后台执行，面板会持续读取进度。");
     const token = state.progressToken;
     try {
         const data = await api("/api/update/apply", { method: "POST", feedback: button });
         renderUpdateStatus(data.status || {});
         showToast(data.message || "后台更新已启动", "success");
-        pollUpdateProgress(token);
+        pollUpdateProgress(token, steps);
     } catch (error) {
         // A failed POST can still carry the real status (the updater may have
         // started and later failed, or the request timed out while it runs).
@@ -1600,9 +1769,8 @@ async function applyUpdateNow() {
     }
 }
 
-async function pollUpdateProgress(token = state.progressToken) {
+async function pollUpdateProgress(token, map) {
     const mine = () => state.progressToken === token;
-    const map = ["detect", "notify", "save", "stop", "backup", "update", "permissions", "start", "complete"];
     for (let attempt = 0; attempt < 240; attempt += 1) {
         await new Promise((resolve) => setTimeout(resolve, 3000));
         if (!mine()) return;
@@ -1616,11 +1784,11 @@ async function pollUpdateProgress(token = state.progressToken) {
                 setProgressStep(index, step.status === "done" ? "done" : step.status === "error" ? "error" : "active", step.message || "");
             }
         });
-        if (!status.running && status.phase !== "running" && status.phase !== "checking") {
+        if (!status.running && !status.service_active && status.phase !== "running" && status.phase !== "checking") {
             if (status.success === false) {
                 finishProgressDialog(status.message || "更新失败", "error");
             } else {
-                setProgressStep(8, "done", status.message || "更新完成");
+                setProgressStep(map.indexOf("complete"), "done", status.message || "更新完成");
                 finishProgressDialog(status.message || "更新完成", "success");
             }
             await refreshAll();
@@ -1649,7 +1817,7 @@ const installCheckLabels = {
     os_supported: "Ubuntu/Debian",
     apt_get: "apt",
     systemd: "systemd",
-    python3: "Python 3",
+    panel_files: "Rust 文件处理程序",
     curl: "curl",
     tar: "tar",
     steamcmd_installed: "SteamCMD",
@@ -1674,10 +1842,10 @@ function renderInstallStatus(status = {}) {
 
     $("#installPalworldDir").textContent = status.palworld_dir || "-";
     $("#installPalworldState").textContent = boolText(checks.palworld_installed, "已安装", "未安装");
-    $("#installSteamcmdState").textContent = boolText(checks.steamcmd_installed, "已安装", "未安装");
+    $("#installSteamcmdState").textContent = checks.steamcmd_installed === undefined ? "待检查" : boolText(checks.steamcmd_installed, "已安装", "未安装");
     $("#installSteamcmdPath").textContent = status.steamcmd || "-";
     $("#installSystemState").textContent = dockerMode ? "Docker Compose" : checks.os_supported === false ? "系统不支持" : boolText(checks.systemd && checks.apt_get, "环境正常", "待检查");
-    $("#installUserState").textContent = dockerMode ? "容器部署 · 无需 systemd 修复" : `用户 ${status.panel_user || "-"} · ${checks.python3 ? "Python 已就绪" : "Python 待检查"}`;
+    $("#installUserState").textContent = dockerMode ? "容器部署 · 无需 systemd 修复" : `用户 ${status.panel_user || "-"} · ${checks.panel_files ? "文件处理程序已就绪" : "文件处理程序待检查"}`;
     $("#installServiceState").textContent = dockerMode ? boolText(checks.container_running, "容器运行中", "容器未运行") : running ? "任务运行中" : "空闲";
     $("#installPanelState").textContent = dockerMode ? "面板容器已加载" : boolText(checks.panel_installed, "面板已安装", "面板待安装");
 
@@ -2356,26 +2524,92 @@ function setLogLevel(level) {
     renderLogLines();
 }
 
+// Deployment settings are searchable, but never request their values.
+const deploymentSettings = [
+    ["PublicPort", "游戏端口", "PALWORLD_PORT"],
+    ["QueryPort", "查询端口", "PALWORLD_QUERY_PORT"],
+    ["RCONEnabled", "RCON 服务", "部署时自动启用"],
+    ["RCONPort", "RCON 端口", "RCON_PORT"],
+    ["AdminPassword", "管理员密码", "RCON_PASSWORD"],
+];
+
+const startupHints = {
+    bShowPlayerList: "Docker 启动游戏时会自动开启此项。",
+    RESTAPIEnabled: "由部署变量 PALWORLD_REST_ENABLED 开启。",
+    RESTAPIPort: "由部署变量 PALWORLD_REST_PORT 设置。",
+};
+
+function createDeploymentField([key, name, source]) {
+    const row = document.createElement("div");
+    row.className = "field deployment-field";
+    const heading = document.createElement("strong");
+    heading.textContent = name;
+    const code = document.createElement("code");
+    code.textContent = source;
+    row.append(heading, code);
+    return row;
+}
+
+function filterConfigFields() {
+    const query = $("#configSearch").value.trim().toLowerCase();
+    let count = 0, locked = 0;
+    for (const section of $$("#configSections .config-group")) {
+        let visible = 0;
+        for (const field of section.querySelectorAll(".field")) {
+            field.hidden = !field.dataset.search.includes(query) && !(field.classList.contains("startup-field") &&
+                ("部署管理 " + field.querySelector(".startup-note").textContent).toLowerCase().includes(query));
+            if (!field.hidden) {
+                visible++;
+                if (field.matches(".deployment-field, .startup-field")) locked++;
+            }
+        }
+        if (query) {
+            section.dataset.wasOpen ??= String(section.open);
+            section.open = visible > 0;
+        } else if (section.dataset.wasOpen !== undefined) {
+            section.open = section.dataset.wasOpen === "true";
+            delete section.dataset.wasOpen;
+        }
+        section.hidden = visible === 0;
+        section.querySelector(".config-count").textContent = visible;
+        count += visible;
+    }
+    $("#configStats").textContent = query ? "找到 " + count + " 项" :
+        (count - locked) + " 项可编辑 · " + locked + " 项由部署管理";
+    $("#configEmpty").hidden = count > 0;
+}
+
 function renderConfigForm() {
+    const groups = [...configGroups, { title: "部署管理", icon: "↗", fields: deploymentSettings }];
     const container = $("#configSections");
-    container.replaceChildren(...configGroups.map((group, index) => {
+    container.replaceChildren(...groups.map((group, index) => {
         const section = document.createElement("details");
         section.className = "config-group";
         section.open = index === 0;
-
         const title = document.createElement("summary");
         title.className = "config-title";
         const icon = document.createElement("span");
         icon.className = "config-icon";
-        icon.textContent = group.icon || "•";
+        icon.setAttribute("aria-hidden", "true");
+        icon.textContent = group.icon;
         const text = document.createElement("span");
         text.textContent = group.title;
-        title.append(icon, text);
+        const count = document.createElement("span");
+        count.className = "config-count";
+        title.append(icon, text, count);
         section.appendChild(title);
 
         const grid = document.createElement("div");
         grid.className = "form-grid";
-        group.fields.forEach((field) => grid.appendChild(createField(field)));
+        for (const field of group.fields) {
+            const [key, name] = field;
+            const managed = group.fields === deploymentSettings;
+            const row = managed ? createDeploymentField(field) : createField(field);
+            row.dataset.search = [group.title, name, key, managed ? field[2] : "",
+                key === "CrossplayPlatforms" ? "跨平台 联机 Steam Xbox PS5 Mac" : ""].join(" ").toLowerCase();
+            row.title = key;
+            grid.appendChild(row);
+        }
         section.appendChild(grid);
         section.addEventListener("keydown", (event) => {
             if (event.key === "Escape" && section.open && !event.defaultPrevented && !event.target.matches("select")) {
@@ -2386,6 +2620,8 @@ function renderConfigForm() {
         });
         return section;
     }));
+    $("#configSearch").addEventListener("input", filterConfigFields);
+    filterConfigFields();
 }
 
 function isRateField(key, meta) {
@@ -2396,7 +2632,7 @@ function getFieldHint(type, meta) {
     if (!meta || typeof meta !== "object" || Array.isArray(meta)) return "";
     const details = [];
     if (type === "number" && meta.min !== undefined && meta.max !== undefined) {
-        details.push(`支持范围：${meta.min} - ${meta.max}`);
+        details.push(`输入范围：${meta.min} - ${meta.max}`);
     }
     if (meta.hint) details.push(String(meta.hint).replace(/^范围：[^，。；]+[，。；]?\s*/, ""));
     return details.filter(Boolean).join("；");
@@ -2420,15 +2656,58 @@ function syncFieldState(input) {
         window.PalworldGlassFields?.syncRange(range);
     }
     if (defaultBadge) {
-        defaultBadge.textContent = String(currentValue) === String(defaultValue) ? "默认值" : "已自定义";
-        defaultBadge.classList.toggle("is-default", String(currentValue) === String(defaultValue));
+        const isDefault = input.type === "number" && currentValue !== ""
+            ? Number(currentValue) === Number(defaultValue) : currentValue === defaultValue;
+        defaultBadge.textContent = input.disabled ? "部署管理" : isDefault ? "默认值" : "已自定义";
+        defaultBadge.classList.toggle("is-default", isDefault && !input.disabled);
+        const hint = field.querySelector(".is-recommend");
+        if (hint) hint.hidden = input.disabled || isDefault;
     }
 }
 
 function updateConfigDirtyState() {
-    state.configDirty = getConfigDiff(collectConfig()).length > 0;
+    const next = collectConfig();
+    state.configDirty = Object.keys(next).some(key => state.currentConfig[key] !== next[key]);
     const message = $("#configMsg");
-    if (message.classList.contains("is-validation")) setMessage(message, "");
+    if (message.textContent) setMessage(message, "");
+}
+
+function appendPlatformChoices(wrapper, input, label) {
+    const group = document.createElement("div");
+    group.className = "platform-options";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", label);
+    for (const name of ["Steam", "Xbox", "PS5", "Mac"]) {
+        const tag = document.createElement("label");
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.value = name;
+        const text = document.createElement("span");
+        text.textContent = name;
+        tag.append(check, text);
+        group.appendChild(tag);
+    }
+    group.addEventListener("change", () => {
+        input.value = Array.from(group.querySelectorAll("input:checked"), item => item.value).join(",");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    wrapper.classList.add("platform-field");
+    wrapper.appendChild(group);
+}
+
+function applyStartupOverride(input, locked) {
+    const hint = startupHints[input.dataset.key];
+    if (!hint) return;
+    const row = input.closest(".field");
+    input.disabled = locked;
+    row.classList.toggle("startup-field", locked);
+    row.querySelector(".startup-note")?.remove();
+    if (locked) {
+        const note = document.createElement("p");
+        note.className = "field-hint startup-note";
+        note.textContent = hint;
+        row.appendChild(note);
+    }
 }
 
 function createField([key, label, type, meta]) {
@@ -2449,11 +2728,10 @@ function createField([key, label, type, meta]) {
         defaultBadge.textContent = "默认值";
         badgeRow.appendChild(defaultBadge);
     }
-    const recommendValue = meta && typeof meta === "object" && (meta.recommend ?? configDefaults[key]);
-    if (recommendValue !== undefined && recommendValue !== null && recommendValue !== "") {
+    if (type === "number" && configDefaults[key] !== undefined) {
         const recBadge = document.createElement("b");
         recBadge.className = "is-recommend";
-        recBadge.textContent = `推荐 ${stripQuotes(recommendValue)}`;
+        recBadge.textContent = "默认 " + Number(configDefaults[key]);
         badgeRow.appendChild(recBadge);
     }
     if (wrapper.classList.contains("is-risk")) {
@@ -2466,7 +2744,10 @@ function createField([key, label, type, meta]) {
     wrapper.appendChild(labelEl);
 
     let input;
-    if (type === "bool") {
+    if (type === "platforms") {
+        input = document.createElement("input");
+        input.type = "hidden";
+    } else if (type === "bool") {
         input = document.createElement("input");
         input.type = "checkbox";
         input.className = "glass-switch";
@@ -2494,6 +2775,10 @@ function createField([key, label, type, meta]) {
     input.id = `cfg_${key}`;
     input.dataset.key = key;
     wrapper.appendChild(input);
+    if (type === "platforms") {
+        labelEl.removeAttribute("for");
+        appendPlatformChoices(wrapper, input, label);
+    }
     if (type === "bool") {
         const track = document.createElement("label");
         track.className = "glass-switch-track";
@@ -2514,7 +2799,8 @@ function createField([key, label, type, meta]) {
         slider.setAttribute("aria-label", label);
         slider.min = input.min || "0";
         slider.max = input.max || "10";
-        slider.step = input.step || "0.1";
+        // The slider offers convenient increments without constraining typed values.
+        slider.step = input.step === "1" || key.endsWith("Span") ? "1" : key === "FishingDifficultyRate" ? "0.01" : "0.1";
         slider.addEventListener("input", () => {
             input.value = slider.value;
             syncFieldState(input);
@@ -2538,6 +2824,8 @@ function createField([key, label, type, meta]) {
         hint.className = "field-hint";
         if (fieldHint.includes("性能压力") || fieldHint.includes("服务器负载") || key.includes("Port")) hint.classList.add("is-warning");
         if (key.includes("Password")) hint.classList.add("is-danger");
+        hint.id = input.id + "_hint";
+        input.setAttribute("aria-describedby", hint.id);
         hint.textContent = fieldHint;
         wrapper.appendChild(hint);
     }
@@ -2553,18 +2841,41 @@ async function loadConfig() {
             return;
         }
         const settings = { ...configDefaults, ...(data.settings || {}) };
+        const overrides = new Set(data.startup_overrides || []);
         state.currentConfig = {};
         $$("[data-key]").forEach((input) => {
-            const value = settings[input.dataset.key];
+            const key = input.dataset.key;
+            const value = normalizeSubmitValue(key, settings[key]);
             if (input.type === "checkbox") {
-                input.checked = normalizeSubmitValue(input.dataset.key, value) === "True";
+                input.checked = value === "True";
+            } else if (key === "CrossplayPlatforms") {
+                input.value = value;
+                const selected = new Set(value.split(","));
+                for (const check of input.closest(".field").querySelectorAll(".platform-options input")) {
+                    check.checked = selected.has(check.value);
+                }
             } else {
-                input.value = stripQuotes(value);
+                if (input.tagName === "SELECT") {
+                    input.querySelector("[data-existing]")?.remove();
+                    if (!Array.from(input.options).some(option => option.value === value)) {
+                        const option = new Option(value || "未设置", value);
+                        option.dataset.existing = "";
+                        input.add(option);
+                    }
+                }
+                input.value = value;
             }
-            state.currentConfig[input.dataset.key] = normalizeSubmitValue(input.dataset.key, value);
+            applyStartupOverride(input, overrides.has(key));
+            state.currentConfig[key] = value;
             syncFieldState(input);
         });
         state.configDirty = false;
+        state.configLoaded = true;
+        $("#configSections").inert = false;
+        $("#saveConfigBtn").disabled = false;
+        $("#saveRestartBtn").disabled = false;
+        filterConfigFields();
+        setMessage($("#configMsg"), "");
     } catch (error) {
         setMessage($("#configMsg"), `读取配置失败：${error.message}`, "error");
     }
@@ -2573,6 +2884,7 @@ async function loadConfig() {
 function collectConfig() {
     const config = {};
     $$("[data-key]").forEach((input) => {
+        if (input.disabled) return;
         const key = input.dataset.key;
         config[key] = normalizeSubmitValue(key, readFieldValue(input));
     });
@@ -2580,13 +2892,14 @@ function collectConfig() {
 }
 
 function getFieldLabel(key) {
-    const input = $$("[data-key]").find((field) => field.dataset.key === key);
+    const input = document.getElementById("cfg_" + key);
     const label = input?.closest(".field")?.querySelector("label");
     return label?.querySelector("span:first-child")?.textContent || label?.textContent || key;
 }
 
 function formatDiffValue(key, value) {
     if (key.toLowerCase().includes("password")) return value ? "********" : "空";
+    if (key === "CrossplayPlatforms" || key === "DenyTechnologyList") return value ? value.split(",").join("、") : "空";
     const text = stringFields.has(key) ? stripQuotes(value) : String(value ?? "");
     return text === "" ? "空" : text;
 }
@@ -2670,42 +2983,38 @@ function closeConfigDiffConfirm(result) {
 
 function validateConfig() {
     const errors = [];
-    $$("[data-key]").forEach((input) => {
-        if (input.type !== "number") return;
+    for (const input of $$("[data-key]")) {
+        if (input.disabled) continue;
         window.PalworldGlassFields?.clearError(input);
-        if (input.value.trim() === "") return;
-        const value = Number(input.value);
-        const min = input.min === "" ? null : Number(input.min);
-        const max = input.max === "" ? null : Number(input.max);
-        const step = input.step === "" || input.step === "any" ? null : Number(input.step);
-        const label = input.labels?.[0]?.firstElementChild?.textContent || input.dataset.key;
+        const key = input.dataset.key;
+        if (normalizeSubmitValue(key, readFieldValue(input)) === state.currentConfig[key]) continue;
         let message = "";
-
-        if (!Number.isFinite(value)) {
-            message = "必须是数字";
-        } else if (min !== null && value < min) {
-            message = `不能低于 ${min}`;
-        } else if (max !== null && value > max) {
-            message = `不能高于 ${max}`;
-        } else if (step !== null && Number.isFinite(step) && step > 0) {
-            const steps = (value - (min ?? 0)) / step;
-            if (Math.abs(steps - Math.round(steps)) > 1e-9) {
-                message = step === 1 ? "必须是整数" : `必须按 ${step} 递增`;
-            }
+        if (input.type === "number") {
+            const validity = input.validity;
+            if (validity.badInput || input.value === "") message = "请填写数字";
+            else if (validity.rangeUnderflow) message = "不能低于 " + input.min;
+            else if (validity.rangeOverflow) message = "不能高于 " + input.max;
+            else if (validity.stepMismatch) message = "必须是整数";
+        } else if (key === "CrossplayPlatforms" && !input.value) {
+            message = "请至少保留一个可连接的平台";
         }
-
-        if (!message) return;
+        if (!message) continue;
         if (!errors.length) {
-            const group = input.closest("details");
-            if (group) group.open = true;
+            if (input.closest(".field").hidden) {
+                $("#configSearch").value = "";
+                filterConfigFields();
+            }
+            input.closest("details").open = true;
+            if (key === "CrossplayPlatforms") input.closest(".field").querySelector(".platform-options input").focus();
         }
-        window.PalworldGlassFields?.showError(input, message, { focus: !errors.length });
-        errors.push(`${label} ${message}`);
-    });
+        if (input.type === "number") window.PalworldGlassFields?.showError(input, message, { focus: !errors.length });
+        errors.push(getFieldLabel(key) + " " + message);
+    }
     return errors;
 }
 
 async function saveConfig(restart) {
+    if (!state.configLoaded) return;
     const saveButton = $("#saveConfigBtn");
     const restartButton = $("#saveRestartBtn");
     const configPanel = $("#tab-config .panel");
@@ -2916,14 +3225,13 @@ function renderSaveStatus() {
     const card = $("#activeSaveCard");
     const active = state.saveStatus?.active || {};
     const service = state.saveStatus?.service || {};
-    const dashboardWorld = $("#dashboardSaveWorld");
-    const dashboardMeta = $("#dashboardSaveMeta");
-    if (dashboardWorld) dashboardWorld.textContent = active.world_id || "未检测到";
-    if (dashboardMeta) {
-        dashboardMeta.textContent = active.world_id
-            ? `${formatBytes(active.size_bytes)} · ${formatAuditTime(active.updated_at)}`
-            : "等待存档状态";
-    }
+    const worldId = active.world_id || "";
+    const display = $("#dashboardSaveWorld");
+    display.textContent = worldId || "暂无存档";
+    display.title = worldId;
+    $("#copyWorld").disabled = !worldId;
+    $("#saveSize").textContent = worldId ? formatBytes(active.size_bytes) : "—";
+    $("#saveTime").textContent = worldId ? formatAuditTime(active.updated_at) : "—";
     if (!card) return;
 
     const title = document.createElement("div");
@@ -3436,9 +3744,18 @@ async function quickRconCommand(command, button) {
 }
 
 function bindEvents() {
-    $("#refreshBtn").addEventListener("click", refreshAll);
+    bindWorkspace();
+    $("#refreshBtn").addEventListener("click", async event => {
+        const refresh = event.currentTarget;
+        if (refresh.hasAttribute("aria-busy")) return;
+        refresh.setAttribute("aria-busy", "true");
+        try {
+            await refreshAll();
+        } finally {
+            refresh.removeAttribute("aria-busy");
+        }
+    });
     $("#themeSelect")?.addEventListener("change", (event) => setTheme(event.target.value));
-    $("#motionSelect")?.addEventListener("change", (event) => setMotion(event.target.value));
     $("#loadLogBtn").addEventListener("click", loadLog);
     $("#logAutoBtn").addEventListener("click", toggleLogAutoRefresh);
     $("#logScrollBtn")?.addEventListener("click", toggleLogAutoScroll);
@@ -3498,7 +3815,10 @@ function bindEvents() {
     });
     enhanceTabs();
     $$(".tab-button").forEach((button) => {
-        button.addEventListener("click", () => switchTab(button.dataset.tab));
+        button.addEventListener("click", () => {
+            switchTab(button.dataset.tab);
+            if (document.body.classList.contains("nav-open")) openNavigation(false);
+        });
     });
     $$("[data-action]").forEach((button) => {
         button.addEventListener("click", () => serverAction(button.dataset.action));
@@ -3516,4 +3836,11 @@ applyPreferences();
 bindEvents();
 updateTabIndicator();
 refreshAll();
-setInterval(refreshAll, 10000);
+// Keep the regular ten-second server poll. Take an extra chart sample halfway
+// through each cycle only when the dashboard is on screen.
+let halfStep = false;
+setInterval(() => {
+    halfStep = !halfStep;
+    if (!halfStep) refreshAll();
+    else if (state.currentTab === "dashboard" && !document.hidden) refreshSystem();
+}, 5000);
