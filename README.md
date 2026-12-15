@@ -5,12 +5,15 @@
 [![CI](https://github.com/Tensyd/palworld-server-panel/actions/workflows/ci.yml/badge.svg)](https://github.com/Tensyd/palworld-server-panel/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED.svg)](docs/DOCKER.md)
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](requirements.txt)
+[![Go](https://img.shields.io/badge/Go-1.25%2B-00ADD8.svg)](go.mod)
+[![Rust](https://img.shields.io/badge/Rust-1.89%2B-B7410E.svg)](native/Cargo.toml)
 [![Release](https://img.shields.io/badge/release-v3.0.0-blue.svg)](docs/releases/v3.0.0.md)
 
 一个面向 Palworld Dedicated Server 的现代 Web 管理面板。主打 **自动化、省心运维、液态玻璃界面**。支持 Docker Compose 一键部署、服务器安装向导、存档管理、配置编辑、RCON、日志、机器状态、手动更新、操作审计和 PAK MOD 管理，适合个人服务器、朋友服和内网运维。
 
 > 当前项目默认不带登录系统，请放在内网、Tailscale、ZeroTier 或可信反代后使用。
+
+本分支是基于 v3.0.0 的 Go 与 Rust 重构版，沿用原有页面、数据目录和接口。升级已有服务器前，请先阅读[迁移与回退说明](docs/GO_RUST.md)。
 
 ## 为什么选它
 
@@ -19,15 +22,17 @@
 - **更新省心**：支持手动检测版本、后台触发更新、损坏 manifest 自动修复和中断续传，更新日志和状态直接在面板里看。
 - **存档省心**：支持备份、上传 zip 导入、创建新世界、切换存档、删除存档。
 - **MOD 管理**支持上传独立 PAK 或多 PAK ZIP，登记启用、禁用或替换文件，确认后后台部署。废纸篓支持恢复。
-- **配置省心**：可视化编辑 `PalWorldSettings.ini`，保存前显示差异确认，保存并重启有步骤反馈。
-- **液态玻璃界面**支持浅色、深色和跟随系统，采用背景折射、滑动高亮、折叠配置表单、拖动确认和堆叠通知，适配桌面与手机。[参考组件演示](https://liquidglass.onemorethink.dev/docs)
+- **服务器配置**支持按中文名称或英文键搜索，勾选跨平台连接范围，查看部署接管的项目。保存前可核对差异，面板只提交改过的字段。
+- **液态玻璃界面**提供分组侧栏和手机底部导航。点击资源卡可切换 CPU、内存和磁盘趋势，也能查看系统负载。右上角可切换浅色、深色、跟随系统或降低透明度。动画遵循系统的减少动态效果设置。
 - **功能够完整**：状态、在线玩家、日志、配置、RCON、存档、更新、审计、机器监控都在一个页面里。
 - **运维可追踪**：操作记录会写入审计日志，方便回看谁做了什么。
-- **轻量易维护**：不依赖 npm/Vite/Tailwind，Flask + 原生 CSS/JS，部署和二次开发都更直接。
+- **原生构建**使用 Go 提供管理接口、更新任务和静态页面，Rust 按需校验存档和 MOD。网页使用原生 CSS 和 JavaScript。
 
 ## 界面预览
 
 ![Dashboard](docs/screenshots/dashboard.png)
+
+[查看手机布局](docs/screenshots/mobile.png)
 
 | 可视化配置 | 存档管理 |
 | --- | --- |
@@ -40,9 +45,9 @@
 ## 省心自动化
 
 - **首次部署自动化**：Docker 模式首次启动会自动安装 SteamCMD 和 Palworld Dedicated Server。
-- **环境检查自动化**：安装向导会检查 apt、systemd、Python、curl、tar、SteamCMD、Palworld、环境变量和服务状态。
+- **环境检查自动化**：安装向导会检查 apt、systemd、Rust 文件处理程序、curl、tar、SteamCMD、Palworld、环境变量和服务状态。
 - **配置操作自动化**：保存配置前显示字段差异，保存并重启会展示“保存配置 -> 重启服务 -> 等待恢复 -> 刷新状态”。
-- **存档操作自动化**：切换存档会自动停止服务、备份当前存档、替换存档、修复权限、启动服务。
+- **存档操作自动化**：切换前会停服并备份。切换成功后恢复原来的开停服状态，中断后可按事务记录恢复。
 - **MOD 部署自动化**在应用 PAK 变更时备份当前世界，按原状态恢复游戏服务。部署失败时尝试恢复上次部署的文件。
 - **更新流程自动化**：手动检测 manifest，确认后后台执行更新流程；SteamCMD 使用 TCP 模式，遇到损坏 manifest 会保留备份并重新获取，容器异常重启后可自动续传。
 - **运维审计自动化**：启动、停止、重启、配置保存、RCON、存档操作都会进入操作记录。
@@ -72,11 +77,10 @@ cd palworld-server-panel
 cp .env.example .env
 ```
 
-编辑 `.env`，至少修改：
+首次启动前，在 `.env` 中设置独立的 RCON 密码。
 
 ```env
 RCON_PASSWORD=change-this-password
-PANEL_SECRET_KEY=change-this-secret
 ```
 
 启动：
@@ -103,7 +107,7 @@ location / {
 
 ## 原生 Ubuntu/Debian 部署
 
-适合直接部署在 VPS 上，使用 systemd 管理服务。
+原生安装包可直接解压后运行下方最后一条命令。源码安装需要 Docker BuildKit，或 Go 1.25+、Rust 1.89+、Cargo、Make 和系统链接器。
 
 ```bash
 git clone https://github.com/Tensyd/palworld-server-panel.git
@@ -111,7 +115,7 @@ cd palworld-server-panel
 sudo bash install.sh
 ```
 
-更多说明见 [systemd 部署文档](docs/SYSTEMD.md)。
+详情见 [systemd 部署文档](docs/SYSTEMD.md)。在 Linux 源码目录运行 `make check test build` 可以检查代码、执行测试并生成 `bin/panel` 和 `bin/panel-files`。
 
 ## RCON 快捷指令
 

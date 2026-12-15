@@ -1,15 +1,5 @@
 /* Confirmations, pending actions, grouped settings, and operation feedback. */
 
-#statusBadge[data-glass-ready] {
-    backdrop-filter: var(--liquid-refraction) saturate(1.14);
-    box-shadow: var(--lens-rim);
-    background: color-mix(in srgb, var(--badge-tint, var(--surface)) 82%, transparent);
-}
-
-#statusBadge.is-online { --badge-tint: var(--green-soft); }
-#statusBadge.is-offline { --badge-tint: var(--red-soft); }
-#statusBadge.is-loading { --badge-tint: var(--amber-soft); }
-
 [data-glass-action] {
     --action-drop-size: 1.36rem;
     --action-drop-tint: var(--blue);
@@ -83,7 +73,7 @@ button[data-glass-phase="error"]::after,
     display: none;
 }
 
-.hero-actions [data-glass-phase] .action-icon {
+.hero-actions [data-glass-phase] .symbol {
     visibility: hidden;
 }
 
@@ -109,7 +99,7 @@ button[data-glass-phase="error"]::after,
     padding: clamp(.8rem, 1.8vw, 1.18rem);
     margin: 0;
     border: 0;
-    border-radius: inherit;
+    border-radius: var(--radius);
     list-style: none;
     cursor: pointer;
 }

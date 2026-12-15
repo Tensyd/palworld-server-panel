@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile.palworld
     container_name: ${PALWORLD_CONTAINER_NAME:-palworld-panel-palworld-1}
     restart: unless-stopped
+    stop_grace_period: 60s
     env_file:
       - .env
     environment:
@@ -30,9 +31,9 @@ services:
       all_proxy: ${ALL_PROXY:-}
       no_proxy: ${NO_PROXY:-localhost,127.0.0.1,palworld,panel}
     ports:
-      - "${PALWORLD_PORT:-8211}:8211/udp"
-      - "${PALWORLD_QUERY_PORT:-27015}:27015/udp"
-      - "${RCON_PORT:-25575}:25575/tcp"
+      - "${PALWORLD_PORT:-8211}:${PALWORLD_PORT:-8211}/udp"
+      - "${PALWORLD_QUERY_PORT:-27015}:${PALWORLD_QUERY_PORT:-27015}/udp"
+      - "${RCON_PORT:-25575}:${RCON_PORT:-25575}/tcp"
     volumes:
       - ./data/palworld:/palworld
       - ./data/steamcmd:/steamcmd
@@ -64,16 +65,13 @@ services:
       PALWORLD_REST_PATH: ${PALWORLD_REST_PATH:-/v1/api/players}
       PALWORLD_REST_USERNAME: ${PALWORLD_REST_USERNAME:-admin}
       PALWORLD_REST_PASSWORD: ${PALWORLD_REST_PASSWORD:-}
-      PANEL_SECRET_KEY: ${PANEL_SECRET_KEY}
       CONFIG_BACKUP_DIR: /app/data/config-backups
       AUDIT_LOG: /app/data/audit.log
       SAVE_SLOT_ROOT: /app/data/save-slots
       PANEL_UPDATE_STATUS: /app/data/update-status.json
       PANEL_UPDATE_LOG: /app/data/update.log
-      PANEL_UPDATE_SCRIPT: /app/panel_update.py
       PANEL_INSTALL_STATUS: /app/data/install-status.json
       PANEL_INSTALL_LOG: /app/data/install.log
-      PANEL_INSTALL_SCRIPT: /app/panel_install.py
       PANEL_ASSET_VERSION: ${PANEL_ASSET_VERSION:-docker}
       AUTO_UPDATE_ENABLED: "false"
       MOD_LIBRARY_ROOT: ${MOD_LIBRARY_ROOT:-/app/data/mod-library}

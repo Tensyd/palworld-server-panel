@@ -22,6 +22,9 @@ PALWORLD_USER="${PALWORLD_USER:-palworld}"
 PALWORLD_UID="${PALWORLD_UID:-1000}"
 PALWORLD_GID="${PALWORLD_GID:-1000}"
 
+export PALWORLD_DIR PALWORLD_APP_ID PALWORLD_PORT PALWORLD_QUERY_PORT RCON_PORT RCON_PASSWORD
+export PALWORLD_UPDATE_REQUEST_FILE SERVER_NAME SERVER_DESCRIPTION SERVER_MAX_PLAYERS
+
 write_status() {
   local phase="$1"
   local message="$2"
@@ -31,49 +34,24 @@ write_status() {
   local steamcmd_exit_code="${6:-}"
   local steamcmd_detail="${7:-}"
   local request_id="${8:-${update_request_id:-}}"
-  local status_file="${PALWORLD_INSTALL_STATUS_FILE:-${PALWORLD_DIR}/.panel-install-status.json}"
-
-  mkdir -p "$(dirname "${status_file}")"
-  python3 - "${status_file}" "${phase}" "${message}" "${success}" "${update_success}" "${fallback_used}" "${steamcmd_exit_code}" "${steamcmd_detail}" "${request_id}" <<'PY'
-import json
-import os
-import sys
-import tempfile
-from datetime import datetime, timezone
-
-path, phase, message, success, update_success, fallback_used, steamcmd_exit_code, steamcmd_detail, request_id = sys.argv[1:10]
-payload = {
-    "phase": phase,
-    "message": message,
-    "success": success.lower() == "true",
-    "updated_at": datetime.now(timezone.utc).isoformat(),
+  panel game write-status "${phase}" "${message}" "${success}" "${update_success}" \
+    "${fallback_used}" "${steamcmd_exit_code}" "${steamcmd_detail}" "${request_id}"
 }
-if update_success:
-    payload["update_success"] = update_success.lower() == "true"
-if fallback_used.lower() == "true":
-    payload["fallback_used"] = True
-if steamcmd_exit_code:
-    payload["steamcmd_exit_code"] = int(steamcmd_exit_code)
-if steamcmd_detail:
-    payload["steamcmd_detail"] = steamcmd_detail
-if request_id:
-    payload["request_id"] = request_id
 
-directory = os.path.dirname(path) or "."
-fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".tmp", dir=directory)
-try:
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, ensure_ascii=False, indent=2)
-        fh.write("\n")
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp, path)
-finally:
-    try:
-        os.unlink(tmp)
-    except FileNotFoundError:
-        pass
-PY
+# A stopped server only needs the updater. Exiting on our own can trigger
+# Docker's restart policy. Publish the result and let the panel stop us,
+# including after the panel reconnects to a completed task.
+finish_update() {
+  if [[ "$keep_stopped" != true ]]; then
+    write_status "$@"
+    return
+  fi
+  trap 'exit 0' TERM INT
+  echo "[entrypoint] Offline update finished. Waiting for the panel to stop the container."
+  write_status "$@"
+  sleep infinity &
+  wait "$!"
+  exit 0
 }
 
 if [[ -z "${RCON_PASSWORD}" ]]; then
@@ -193,6 +171,7 @@ repair_stale_manifest() {
 
 update_mode="normal"
 update_request_id=""
+keep_stopped=false
 steamcmd_update_success=""
 steamcmd_fallback_used=false
 steamcmd_exit_code=""
@@ -206,24 +185,14 @@ case "${STEAMCMD_NETWORK_MODE}" in
     ;;
 esac
 if [[ -f "${PALWORLD_UPDATE_REQUEST_FILE}" ]]; then
-  readarray -t update_request < <(python3 - "${PALWORLD_UPDATE_REQUEST_FILE}" <<'PY'
-import json
-import sys
-
-try:
-    payload = json.load(open(sys.argv[1], encoding="utf-8"))
-except (OSError, ValueError):
-    payload = {}
-print(payload.get("mode", ""))
-print(payload.get("request_id", ""))
-PY
-  )
+  readarray -t update_request < <(panel game read-request)
   requested_mode="${update_request[0]:-}"
   update_request_id="${update_request[1]:-}"
   rm -f "${PALWORLD_UPDATE_REQUEST_FILE}"
   case "${requested_mode}" in
     update|validate)
       update_mode="${requested_mode}"
+      keep_stopped="${update_request[2]:-false}"
       ;;
     *)
       echo "[entrypoint] Ignoring invalid update request mode: ${requested_mode:-empty}" >&2
@@ -264,6 +233,7 @@ else
   : > "${STEAMCMD_LOG_FILE}"
   chown "${PALWORLD_USER}:${PALWORLD_USER}" "${STEAMCMD_LOG_FILE}"
   attempt=1
+  stock_client="$(runuser -u "${PALWORLD_USER}" -- panel game stock-client)"
   steamcmd_succeeded=false
   stale_manifest_repaired=false
   steamcmd_exit_code=0
@@ -302,175 +272,32 @@ else
 
   if [[ "${steamcmd_succeeded}" != "true" ]]; then
     steamcmd_detail="$(tail -n 30 "${STEAMCMD_LOG_FILE}" | tr '\n' ' ' | sed 's/[[:space:]]\+/ /g' | tail -c 2000)"
-    if has_existing_installation && [[ "${PALWORLD_START_ON_STEAMCMD_FAILURE}" =~ ^([Tt]rue|1|yes|on)$ ]]; then
+    if [[ "$keep_stopped" != true ]] && has_existing_installation && [[ "${PALWORLD_START_ON_STEAMCMD_FAILURE}" =~ ^([Tt]rue|1|yes|on)$ ]]; then
       echo "[entrypoint] SteamCMD ${update_mode} failed after ${attempt}/${STEAMCMD_RETRIES} attempts; starting existing Palworld installation" >&2
       steamcmd_update_success=false
       steamcmd_fallback_used=true
       write_status "fallback" "SteamCMD ${update_mode} failed after ${attempt} attempts; starting existing Palworld installation" "true" "false" "true" "${steamcmd_exit_code}" "${steamcmd_detail}"
     else
       echo "[entrypoint] SteamCMD failed after ${attempt} attempts" >&2
-      write_status "failed" "SteamCMD install/update failed after ${attempt} attempts" "false" "false" "false" "${steamcmd_exit_code}"
+      finish_update "failed" "SteamCMD install/update failed after ${attempt} attempts" "false" "false" "false" "${steamcmd_exit_code}"
       exit 1
     fi
   else
+    if [[ "$stock_client" == "true" ]] && ! runuser -u "$PALWORLD_USER" -- panel game refresh-client; then
+      finish_update "failed" "Could not refresh the Steam runtime library" "false" "false"
+      exit 1
+    fi
+    if ! has_existing_installation; then
+      finish_update "failed" "SteamCMD finished but PalServer.sh is missing" "false" "false"
+      exit 1
+    fi
     steamcmd_update_success=true
-    write_status "updated" "SteamCMD ${update_mode} completed" "true" "true"
+    finish_update "updated" "SteamCMD ${update_mode} completed" "true" "true"
   fi
 fi
 
-if ! has_existing_installation; then
-  echo "[entrypoint] PalServer.sh was not created by SteamCMD" >&2
-  write_status "failed" "SteamCMD finished but PalServer.sh is missing" "false"
-  exit 1
-fi
-
-CONFIG_DIR="${PALWORLD_DIR}/Pal/Saved/Config/LinuxServer"
-SETTINGS_FILE="${CONFIG_DIR}/PalWorldSettings.ini"
-GAME_USER_FILE="${CONFIG_DIR}/GameUserSettings.ini"
-mkdir -p "${CONFIG_DIR}"
-
-if [[ ! -f "${SETTINGS_FILE}" ]]; then
-  if [[ -f "${PALWORLD_DIR}/DefaultPalWorldSettings.ini" ]]; then
-    cp "${PALWORLD_DIR}/DefaultPalWorldSettings.ini" "${SETTINGS_FILE}"
-  else
-    cat >"${SETTINGS_FILE}" <<'EOF'
-[/Script/Pal.PalGameWorldSettings]
-OptionSettings=()
-EOF
-  fi
-fi
-
-python3 - "${SETTINGS_FILE}" <<'PY'
-import os
-import sys
-
-path = sys.argv[1]
-text = open(path, encoding="utf-8", errors="replace").read()
-if "OptionSettings=(" not in text:
-    text = "[/Script/Pal.PalGameWorldSettings]\nOptionSettings=()\n"
-
-# Fields the container owns: always taken from the environment, because the
-# published ports and the RCON credentials have to match what Docker and the
-# panel were configured with.
-managed = {
-    "PublicPort": os.environ.get("PALWORLD_PORT", "8211"),
-    "QueryPort": os.environ.get("PALWORLD_QUERY_PORT", "27015"),
-    "RCONEnabled": "True",
-    "bShowPlayerList": "True",
-    "RCONPort": os.environ.get("RCON_PORT", "25575"),
-    "AdminPassword": '"' + os.environ["RCON_PASSWORD"].replace('"', '\\"') + '"',
-}
-if os.environ.get("PALWORLD_REST_ENABLED", "false").lower() in {"1", "true", "yes", "on"}:
-    managed["RESTAPIEnabled"] = "True"
-    managed["RESTAPIPort"] = os.environ.get("PALWORLD_REST_PORT", "8212")
-
-# Fields the panel lets the operator edit. These are only seeded when the key
-# is missing: rewriting them on every boot silently reverted the name the user
-# had just saved.
-defaults = {
-    "ServerName": '"' + os.environ.get("SERVER_NAME", "Palworld Docker Server").replace('"', '\\"') + '"',
-    "ServerDescription": '"' + os.environ.get("SERVER_DESCRIPTION", "Managed by Palworld Panel").replace('"', '\\"') + '"',
-    "ServerPlayerMaxNum": os.environ.get("SERVER_MAX_PLAYERS", "32"),
-}
-
-
-def option_settings_bounds(document: str) -> tuple[int, int] | None:
-    """Return the (start, end) of the OptionSettings list body.
-
-    Values are quoted and may contain commas and parentheses, so the closing
-    bracket cannot be found with a regex -- scan instead of guessing.
-    """
-    marker = "OptionSettings=("
-    start = document.find(marker)
-    if start < 0:
-        return None
-    start += len(marker)
-    depth = 1
-    in_quotes = False
-    escaped = False
-    for index in range(start, len(document)):
-        char = document[index]
-        if escaped:
-            escaped = False
-        elif in_quotes and char == "\\":
-            escaped = True
-        elif char == '"':
-            in_quotes = not in_quotes
-        elif in_quotes:
-            continue
-        elif char == "(":
-            depth += 1
-        elif char == ")":
-            depth -= 1
-            if depth == 0:
-                return start, index
-    return None
-
-
-def split_entries(body: str) -> list[str]:
-    """Split on commas that are outside quotes."""
-    entries: list[str] = []
-    buffer: list[str] = []
-    in_quotes = False
-    escaped = False
-    for char in body:
-        if escaped:
-            buffer.append(char)
-            escaped = False
-        elif in_quotes and char == "\\":
-            buffer.append(char)
-            escaped = True
-        elif char == '"':
-            in_quotes = not in_quotes
-            buffer.append(char)
-        elif char == "," and not in_quotes:
-            entries.append("".join(buffer))
-            buffer = []
-        else:
-            buffer.append(char)
-    entries.append("".join(buffer))
-    return [entry for entry in entries if entry.strip()]
-
-
-bounds = option_settings_bounds(text)
-if bounds is None:
-    body, head, tail = "", "[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(", ")\n"
-else:
-    start, end = bounds
-    head, body, tail = text[:start], text[start:end], text[end:]
-
-entries = split_entries(body)
-seen: set[str] = set()
-for index, entry in enumerate(entries):
-    key = entry.partition("=")[0].strip()
-    if key in managed:
-        entries[index] = f"{key}={managed[key]}"
-        seen.add(key)
-    elif key in defaults and entry.partition("=")[1]:
-        seen.add(key)
-for key, value in managed.items():
-    if key not in seen:
-        entries.append(f"{key}={value}")
-for key, value in defaults.items():
-    if key not in seen:
-        entries.append(f"{key}={value}")
-
-open(path, "w", encoding="utf-8").write(head + ",".join(entries) + tail)
-PY
-chown "${PALWORLD_USER}:${PALWORLD_USER}" "${SETTINGS_FILE}"
-
-if [[ ! -f "${GAME_USER_FILE}" ]]; then
-  WORLD_ID="$(python3 - <<'PY'
-import secrets
-print(secrets.token_hex(16).upper())
-PY
-)"
-  cat >"${GAME_USER_FILE}" <<EOF
-[/Script/Pal.PalGameInstance]
-DedicatedServerName=${WORLD_ID}
-EOF
-fi
-chown -R "${PALWORLD_USER}:${PALWORLD_USER}" "${CONFIG_DIR}" "${PALWORLD_DIR}/Pal/Saved"
+panel game configure
+chown -R "${PALWORLD_USER}:${PALWORLD_USER}" "${PALWORLD_DIR}/Pal/Saved"
 
 echo "[entrypoint] Starting Palworld"
 if [[ "${steamcmd_fallback_used}" == "true" ]]; then
@@ -481,4 +308,6 @@ else
   write_status "starting" "Starting Palworld Dedicated Server"
 fi
 chown -R "${PALWORLD_USER}:${PALWORLD_USER}" "${PALWORLD_DIR}/Pal" "${PALWORLD_DIR}/Engine" 2>/dev/null || true
-exec runuser -u "${PALWORLD_USER}" -- bash -lc "cd '${PALWORLD_DIR}' && exec '${PALWORLD_DIR}/PalServer.sh'"
+exec setpriv --reuid="${PALWORLD_USER}" --regid="${PALWORLD_USER}" --init-groups -- \
+  env HOME="/home/${PALWORLD_USER}" USER="${PALWORLD_USER}" LOGNAME="${PALWORLD_USER}" RCON_HOST=127.0.0.1 \
+  panel game run

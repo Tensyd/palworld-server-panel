@@ -242,5 +242,5 @@
     }
 
     document.querySelectorAll(".panel-header .button-row:not(.audit-toolbar), .quick-command-row").forEach(setupToolbar);
-    document.querySelectorAll(".terminal-filters, .audit-filters").forEach(setupFilters);
+    document.querySelectorAll(".terminal-filters, .audit-filters, .chart-options").forEach(setupFilters);
 })();

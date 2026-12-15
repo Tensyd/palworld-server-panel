@@ -155,19 +155,38 @@
         }
     }
 
-    function alignScene(dock, hero) {
-        const scene = hero.getBoundingClientRect();
-        const lens = dock.getBoundingClientRect();
-        if (!hero.clientWidth || !dock.clientWidth) return;
-        const values = {
-            width: hero.clientWidth,
-            height: hero.clientHeight,
-            left: scene.left + hero.clientLeft - lens.left - dock.clientLeft,
-            top: scene.top + hero.clientTop - lens.top - dock.clientTop,
+    // Paint the same screen coordinates under the small lens, never a DOM
+    // snapshot. Scrolling only updates the origin, not the displacement map.
+    const wallpaper = document.querySelector(".wallpaper");
+    let pendingAlign = false;
+    function alignScene(dock) {
+        if (pendingAlign || !wallpaper) return;
+        pendingAlign = true;
+        requestAnimationFrame(() => {
+            pendingAlign = false;
+            if (!dock.clientWidth) return;
+            const scene = wallpaper.getBoundingClientRect();
+            const lens = dock.getBoundingClientRect();
+            const style = dock.style;
+            style.setProperty("--glass-scene-width", scene.width + "px");
+            style.setProperty("--glass-scene-height", scene.height + "px");
+            style.setProperty("--glass-scene-left", (scene.left - lens.left) + "px");
+            style.setProperty("--glass-scene-top", (scene.top - lens.top) + "px");
+        });
+    }
+
+    function observeScene(target) {
+        const sync = () => alignScene(target);
+        const position = new ResizeObserver(sync);
+        position.observe(wallpaper);
+        position.observe(target);
+        position.observe(target.closest(".hero-panel"));
+        window.addEventListener("scroll", sync, { passive: true });
+        sync();
+        return () => {
+            position.disconnect();
+            window.removeEventListener("scroll", sync);
         };
-        for (const [property, value] of Object.entries(values)) {
-            dock.style.setProperty("--glass-scene-" + property, value + "px");
-        }
     }
 
     let filterSequence = 0;
@@ -186,24 +205,13 @@
 
         const entry = makeFilter(target, name, filterSequence++);
         entries.set(target, entry);
-        let position;
-        if (name === "dock") {
-            const hero = target.closest(".hero-panel");
-            if (hero) {
-                position = new ResizeObserver(() => alignScene(target, hero));
-                position.observe(hero);
-                position.observe(target);
-                const content = hero.querySelector(".hero-content");
-                if (content) position.observe(content);
-                alignScene(target, hero);
-            }
-        }
+        const disconnect = name === "dock" && wallpaper ? observeScene(target) : null;
         sizes.observe(target);
         measure(entry);
         entry.dispose = () => {
             if (entries.get(target) !== entry) return;
             clearTimeout(entry.timer);
-            position?.disconnect();
+            disconnect?.();
             sizes.unobserve(target);
             entries.delete(target);
             entry.filter.remove();
@@ -212,6 +220,33 @@
         };
         return entry.dispose;
     }
+
+    // Follow the light on pointer-capable devices. Background updates are
+    // restricted to the hovered surface and batched with the next paint.
+    const pointer = matchMedia("(hover: hover) and (pointer: fine)");
+    let highlighted;
+    let frame;
+    function clearLight() {
+        cancelAnimationFrame(frame);
+        highlighted?.removeAttribute("data-shine");
+        highlighted = null;
+    }
+    document.addEventListener("pointermove", event => {
+        const host = pointer.matches && document.body.dataset.motion === "luxe" && !document.body.hasAttribute("data-opaque")
+            ? event.target.closest?.(".tool, .metric, .hero-actions") : null;
+        if (host !== highlighted) clearLight();
+        if (!host) return;
+        highlighted = host;
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+            const { left, top, width, height } = host.getBoundingClientRect();
+            host.style.setProperty("--shine-x", (event.clientX - left) / width * 100 + "%");
+            host.style.setProperty("--shine-y", (event.clientY - top) / height * 100 + "%");
+            host.dataset.shine = "";
+        });
+    }, { passive: true });
+    document.documentElement.addEventListener("pointerleave", clearLight);
+    window.addEventListener("blur", clearLight);
 
     window.PalworldLiquidGlass = Object.freeze({ enhance });
     targets.forEach(target => enhance(target, target.dataset.liquidGlass));

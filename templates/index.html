@@ -2,463 +2,511 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#26437b">
     <title>Palworld 服务器管理面板</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='app.css', v=app_version) }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='panels.css', v=app_version) }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='liquid-glass.css', v=app_version) }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='glass-feedback.css', v=app_version) }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='glass-controls.css', v=app_version) }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='glass-fields.css', v=app_version) }}">
+    <link rel="stylesheet" href="/static/app.css?v={{.}}-settings">
+    <link rel="stylesheet" href="/static/panels.css?v={{.}}-settings">
+    <link rel="stylesheet" href="/static/liquid-glass.css?v={{.}}-settings">
+    <link rel="stylesheet" href="/static/glass-feedback.css?v={{.}}-settings">
+    <link rel="stylesheet" href="/static/glass-controls.css?v={{.}}-settings">
+    <link rel="stylesheet" href="/static/glass-fields.css?v={{.}}-settings">
 </head>
 <body>
+    <svg class="icon-sheet" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">
+        <symbol id="i-dashboard" viewBox="0 0 24 24"><path d="M5 3h3a2 2 0 012 2v4a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2ZM16 3h3a2 2 0 012 2v1a2 2 0 01-2 2h-3a2 2 0 01-2-2V5a2 2 0 012-2ZM5 15h3a2 2 0 012 2v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2a2 2 0 012-2ZM16 12h3a2 2 0 012 2v5a2 2 0 01-2 2h-3a2 2 0 01-2-2v-5a2 2 0 012-2Z"/></symbol>
+        <symbol id="i-players" viewBox="0 0 24 24"><path d="M15.2 20.2H3.8c-.8 0-1.4-.6-1.3-1.4.3-3.1 3.1-5.1 7-5.1s6.7 2 7 5.1c.1.8-.5 1.4-1.3 1.4ZM13 7.1A3.5 3.5 0 116 7.1a3.5 3.5 0 017 0ZM16.4 4.5a3.1 3.1 0 010 5.9m1.6 3.4c2 .7 3.4 2.2 3.5 4.5.1.9-.4 1.5-1.4 1.5h-.4"/></symbol>
+        <symbol id="i-log" viewBox="0 0 24 24"><path d="M6 2.5h8.2L20 8.3V19a2.5 2.5 0 01-2.5 2.5H6A2.5 2.5 0 013.5 19V5A2.5 2.5 0 016 2.5ZM14 3v4a1.5 1.5 0 001.5 1.5h4m-12 0h3m-3 4.5h8.2m-8.2 4H13"/></symbol>
+        <symbol id="i-config" viewBox="0 0 24 24"><path d="M4 6h3m4 0h9M4 12h10m4 0h2M4 18h4m4 0h8M11 6a2 2 0 11-4 0 2 2 0 014 0Zm7 6a2 2 0 11-4 0 2 2 0 014 0Zm-6 6a2 2 0 11-4 0 2 2 0 014 0Z"/></symbol>
+        <symbol id="i-saves" viewBox="0 0 24 24"><path d="M2.5 7v10.7a2.7 2.7 0 002.7 2.7h13.6a2.7 2.7 0 002.7-2.7V9.4a2.7 2.7 0 00-2.7-2.7h-6.6L9.7 4.3a2.3 2.3 0 00-1.6-.6H5.2A2.7 2.7 0 002.5 6.4ZM3 10h18"/></symbol>
+        <symbol id="i-mods" viewBox="0 0 24 24"><path d="M12 2l9.1 5.2v9.6L12 22l-9.1-5.2V7.2L12 2Zm0 10.3v9.3M3.2 7.4l8.8 5 8.8-5m-13.4-2.7 9 5.1"/></symbol>
+        <symbol id="i-rcon" viewBox="0 0 24 24"><path d="M5.5 4h13a3 3 0 013 3v10a3 3 0 01-3 3h-13a3 3 0 01-3-3V7a3 3 0 013-3Zm1.2 5 3.1 3-3.1 3m6 0h4.5"/></symbol>
+        <symbol id="i-update" viewBox="0 0 24 24"><path d="M20.8 10A9 9 0 005 6.2L3 8.5m0-5.1v5.2h5.2m-5 5.5A9 9 0 0019 17.8l2-2.3m0 5.1v-5.2h-5.2"/></symbol>
+        <symbol id="i-install" viewBox="0 0 24 24"><path d="M12 2.8v12.3M7 10.3l5 5 5-5M3 15v2.7a3 3 0 003 3h12a3 3 0 003-3V15"/></symbol>
+        <symbol id="i-audit" viewBox="0 0 24 24"><path d="M3 9a9.1 9.1 0 11.5 7.4M2.5 4.7v4.6h4.7M12 7.5V12l3.5 2.4"/></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0ZM12 6.8V12l3.7 2.3"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8.3 8.3 0 10-.6 6.2M20 4.9v5.2h-5.2"/></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.9 14.2A9.2 9.2 0 019.8 3.1 9.2 9.2 0 1020.9 14.2Z"/></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><path d="M16.4 12A4.4 4.4 0 117.6 12a4.4 4.4 0 018.8 0ZM12 1.9v2M12 20.1v2M1.9 12h2m16.2 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+        <symbol id="i-prefs" viewBox="0 0 24 24"><path d="M6 3.5h12a3.5 3.5 0 010 7H6a3.5 3.5 0 010-7Zm0 10h12a3.5 3.5 0 010 7H6a3.5 3.5 0 010-7ZM8.2 7a1 1 0 11-2 0 1 1 0 012 0Zm9.6 10a1 1 0 11-2 0 1 1 0 012 0Z"/></symbol>
+        <symbol id="i-server" viewBox="0 0 24 24"><path d="M5 3.5h14A2.5 2.5 0 0121.5 6v1.5A2.5 2.5 0 0119 10H5a2.5 2.5 0 01-2.5-2.5V6A2.5 2.5 0 015 3.5Zm0 10.5h14a2.5 2.5 0 012.5 2.5V18a2.5 2.5 0 01-2.5 2.5H5A2.5 2.5 0 012.5 18v-1.5A2.5 2.5 0 015 14Zm1.8-7.3H7m-.2 10.6H7"/></symbol>
+        <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 5a2 2 0 012-2h7l9 9a2 2 0 010 2.8l-6.2 6.1a2 2 0 01-2.8 0l-9-9V5Zm5.8 2.8a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0Z"/></symbol>
+        <symbol id="i-port" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 012 2v10a2 2 0 01-2 2h-3l-1.6 2h-4.8L8 18H5a2 2 0 01-2-2V6a2 2 0 012-2Zm2.5 0v4m3-4v4m3-4v4m3-4v4M8 13h8v5H8z"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M6.5 5.1a1.25 1.25 0 011.9-1.05l11.1 6.9a1.24 1.24 0 010 2.1l-11.1 6.9a1.25 1.25 0 01-1.9-1.05z"/></symbol>
+        <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6.5 4.5h11a2 2 0 012 2v11a2 2 0 01-2 2h-11a2 2 0 01-2-2v-11a2 2 0 012-2Z"/></symbol>
+        <symbol id="i-cpu" viewBox="0 0 24 24"><path d="M8 5h8a3 3 0 013 3v8a3 3 0 01-3 3H8a3 3 0 01-3-3V8a3 3 0 013-3Zm1 4h6v6H9zM8 2v3m4-3v3m4-3v3M8 19v3m4-3v3m4-3v3M2 8h3m-3 4h3m-3 4h3m14-8h3m-3 4h3m-3 4h3"/></symbol>
+        <symbol id="i-memory" viewBox="0 0 24 24"><path d="M3.5 6h17a1 1 0 011 1v9h-19V7a1 1 0 011-1ZM6 10v2m4-2v2m4-2v2m4-2v2M5 16v2m3.5-2v2m7-2v2m3.5-2v2M12 16v1"/></symbol>
+        <symbol id="i-disk" viewBox="0 0 24 24"><path d="M2.5 14.8l2.7-9a2.5 2.5 0 012.4-1.7h8.8a2.5 2.5 0 012.4 1.7l2.7 9M5 13h14a2.5 2.5 0 012.5 2.5V17a2.5 2.5 0 01-2.5 2.5H5A2.5 2.5 0 012.5 17v-1.5A2.5 2.5 0 015 13Zm11.8 3.2h.2"/></symbol>
+        <symbol id="i-copy" viewBox="0 0 24 24"><path d="M10.5 8h7.8a2.2 2.2 0 012.2 2.2v8.1a2.2 2.2 0 01-2.2 2.2h-7.8a2.2 2.2 0 01-2.2-2.2v-8.1A2.2 2.2 0 0110.5 8ZM4 15a2.5 2.5 0 01-1-2V5.5A2.5 2.5 0 015.5 3H13a2.5 2.5 0 012 1"/></symbol>
+        <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 3h3a2 2 0 012 2v3a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2ZM16 3h3a2 2 0 012 2v3a2 2 0 01-2 2h-3a2 2 0 01-2-2V5a2 2 0 012-2ZM5 14h3a2 2 0 012 2v3a2 2 0 01-2 2H5a2 2 0 01-2-2v-3a2 2 0 012-2ZM16 14h3a2 2 0 012 2v3a2 2 0 01-2 2h-3a2 2 0 01-2-2v-3a2 2 0 012-2Z"/></symbol>
+        <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+        <symbol id="i-chart" viewBox="0 0 24 24"><path d="M2 13h4l3.5-9 5 16 3.5-10 1.5 3H22"/></symbol>
+    </svg>
+    <div class="wallpaper" aria-hidden="true"></div>
     <div class="app-shell">
-        <header class="topbar">
+        <aside id="sidebar" class="sidebar crystal" aria-label="服务器管理">
             <div class="brand">
-                <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-                <div class="brand-copy">
-                    <h1>Palworld</h1>
-                    <p>服务器管理面板</p>
-                </div>
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 40 40" fill="currentColor">
+                        <ellipse cx="14.6" cy="11.3" rx="3.4" ry="4.6" transform="rotate(-14 14.6 11.3)"/>
+                        <ellipse cx="24.4" cy="10.8" rx="3.4" ry="4.6" transform="rotate(14 24.4 10.8)"/>
+                        <ellipse cx="7.8" cy="19.3" rx="3.1" ry="4.1" transform="rotate(-29 7.8 19.3)"/>
+                        <ellipse cx="31.6" cy="18.9" rx="3.1" ry="4.1" transform="rotate(29 31.6 18.9)"/>
+                        <path d="M19.8 17.3c4 0 5.2 3.2 7.8 5.8 4.9 5.2 2.2 11.8-3.9 9.6-2.7-.9-5.3-.9-8 0-6.1 2.2-8.7-4.1-3.7-9.4 2.6-2.8 3.6-6 7.8-6Z"/>
+                    </svg>
+                </span>
+                <div><h1>Palworld</h1><p>服务器管理面板</p></div>
+                <button type="button" class="close-nav" aria-label="关闭导航"><svg class="symbol" aria-hidden="true"><use href="#i-close"/></svg></button>
             </div>
-            <div class="topbar-actions">
-                <div class="topbar-status">
-                    <span id="statusBadge" data-liquid-glass="field" class="status-pill is-loading" role="status">检测中</span>
-                    <button id="refreshBtn" class="icon-button refresh-button" type="button"><span aria-hidden="true"></span>刷新</button>
+            <nav class="tabs" aria-label="面板导航">
+                <span class="tab-indicator" data-liquid-glass="lens" aria-hidden="true"></span>
+                <span class="nav-heading" aria-hidden="true">概览</span>
+                <button class="tab-button is-active" type="button" data-tab="dashboard"><svg class="symbol" aria-hidden="true"><use href="#i-dashboard"/></svg>仪表盘</button>
+                <button class="tab-button" type="button" data-tab="players"><svg class="symbol" aria-hidden="true"><use href="#i-players"/></svg>在线玩家</button>
+                <button class="tab-button" type="button" data-tab="log"><svg class="symbol" aria-hidden="true"><use href="#i-log"/></svg>实时日志</button>
+                <span class="nav-heading" aria-hidden="true">管理</span>
+                <button class="tab-button" type="button" data-tab="config"><svg class="symbol" aria-hidden="true"><use href="#i-config"/></svg>服务器配置</button>
+                <button class="tab-button" type="button" data-tab="saves"><svg class="symbol" aria-hidden="true"><use href="#i-saves"/></svg>存档管理</button>
+                <button class="tab-button" type="button" data-tab="mods"><svg class="symbol" aria-hidden="true"><use href="#i-mods"/></svg>MOD 管理</button>
+                <button class="tab-button" type="button" data-tab="rcon"><svg class="symbol" aria-hidden="true"><use href="#i-rcon"/></svg>RCON 控制台</button>
+                <span class="nav-heading" aria-hidden="true">维护</span>
+                <button class="tab-button" type="button" data-tab="update"><svg class="symbol" aria-hidden="true"><use href="#i-update"/></svg>更新管理</button>
+                <button class="tab-button" type="button" data-tab="install"><svg class="symbol" aria-hidden="true"><use href="#i-install"/></svg>安装向导</button>
+                <button class="tab-button" type="button" data-tab="audit"><svg class="symbol" aria-hidden="true"><use href="#i-audit"/></svg>操作记录</button>
+            </nav>
+            <div class="host-runtime"><svg class="symbol" aria-hidden="true"><use href="#i-server"/></svg><div><span>主机运行时间</span><strong id="systemUptime">—</strong></div></div>
+        </aside>
+        <div class="nav-curtain" aria-hidden="true"></div>
+        <div class="workspace">
+            <header class="topbar">
+                <div class="server-state">
+                    <span id="statusBadge" class="status-pill is-loading" role="status">检测中</span>
+                    <span class="elapsed" hidden><svg class="symbol" aria-hidden="true"><use href="#i-clock"/></svg><span id="serverUptime">—</span></span>
                 </div>
-                <div class="topbar-preferences">
-                    <label class="shell-select">
-                        <span class="preference-label">主题</span>
-                        <select id="themeSelect" aria-label="主题">
-                            <option value="system">跟随系统</option>
-                            <option value="light">浅色</option>
-                            <option value="dark">深色</option>
-                        </select>
-                    </label>
-                    <label class="shell-select">
-                        <span class="preference-label">动效</span>
-                        <select id="motionSelect" aria-label="动效强度">
-                            <option value="luxe">完整</option>
-                            <option value="light">轻量</option>
-                            <option value="off">关闭</option>
-                        </select>
-                    </label>
-                </div>
-            </div>
-        </header>
-
-        <nav class="tabs" aria-label="面板导航">
-            <span class="tab-indicator" data-liquid-glass="lens" aria-hidden="true"></span>
-            <button class="tab-button is-active" type="button" data-tab="dashboard">仪表盘</button>
-            <button class="tab-button" type="button" data-tab="players">在线玩家</button>
-            <button class="tab-button" type="button" data-tab="log">实时日志</button>
-            <button class="tab-button" type="button" data-tab="config">服务器配置</button>
-            <button class="tab-button" type="button" data-tab="saves">存档管理</button>
-            <button class="tab-button" type="button" data-tab="mods">MOD 管理</button>
-            <button class="tab-button" type="button" data-tab="rcon">RCON 控制台</button>
-            <button class="tab-button" type="button" data-tab="update">更新管理</button>
-            <button class="tab-button" type="button" data-tab="install">安装向导</button>
-            <button class="tab-button" type="button" data-tab="audit">操作记录</button>
-        </nav>
-
-        <main>
-            <section id="tab-dashboard" class="tab-panel is-active">
-                <div class="hero-panel">
-                    <div class="hero-content">
-                        <div>
-                            <p class="eyebrow hero-label">专用服务器</p>
-                            <h2 id="serverName">加载中…</h2>
-                            <p id="serverDesc" class="muted">正在读取服务器信息</p>
+                <div class="tools">
+                    <button id="refreshBtn" class="tool crystal" type="button" aria-label="刷新" title="刷新" data-liquid-glass="control"><svg class="symbol" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+                    <button id="themeShortcut" class="tool crystal" type="button" aria-label="切换主题" data-liquid-glass="control"><svg class="symbol" aria-hidden="true"><use href="#i-moon"/></svg><svg class="symbol" aria-hidden="true"><use href="#i-sun"/></svg></button>
+                    <details class="preferences">
+                        <summary class="tool crystal" aria-label="外观设置" title="外观设置" data-liquid-glass="control"><svg class="symbol" aria-hidden="true"><use href="#i-prefs"/></svg></summary>
+                        <div class="preferences-sheet crystal">
+                            <h2>外观设置</h2>
+                            <label><span>主题</span>
+                                <select id="themeSelect" aria-label="主题">
+                                    <option value="system">跟随系统</option>
+                                    <option value="light">浅色</option>
+                                    <option value="dark">深色</option>
+                                </select>
+                            </label>
+                            <label><span>降低透明度</span><input id="reduceTransparency" type="checkbox" role="switch" aria-label="降低透明度"></label>
                         </div>
-                        <div class="server-meta">
-                            <div class="server-chip-row" aria-label="服务器详情">
-                                <span class="server-chip">版本 <b id="gameVersion">-</b></span>
-                                <span class="server-chip">端口 <b id="gamePort">-</b></span>
+                    </details>
+                </div>
+            </header>
+            <main>
+                <section id="tab-dashboard" class="tab-panel is-active">
+                    <div class="hero-panel">
+                        <div class="hero-content">
+                            <h2 id="serverName">加载中…</h2>
+                            <p id="serverDesc">正在读取服务器信息</p>
+                            <div class="server-meta" aria-label="服务器详情">
+                                <span><svg class="symbol" aria-hidden="true"><use href="#i-tag"/></svg><span id="gameVersion">—</span></span>
+                                <span><svg class="symbol" aria-hidden="true"><use href="#i-port"/></svg>端口 <span id="gamePort">—</span></span>
+                                <span><svg class="symbol" aria-hidden="true"><use href="#i-server"/></svg><span id="cockpitBackend">—</span></span>
                             </div>
-                            <p id="serverUptime" class="small muted">-</p>
+                        </div>
+                        <div class="hero-actions crystal" data-liquid-glass="dock" role="group" aria-label="服务器控制">
+                            <span class="liquid-window" aria-hidden="true"><span class="liquid-sample"><span class="liquid-scene"></span></span></span>
+                            <button type="button" data-action="start" disabled><svg class="symbol" aria-hidden="true"><use href="#i-play"/></svg>启动</button>
+                            <button type="button" data-action="restart" disabled><svg class="symbol" aria-hidden="true"><use href="#i-refresh"/></svg>重启</button>
+                            <button type="button" data-action="stop" disabled><svg class="symbol" aria-hidden="true"><use href="#i-stop"/></svg>停止</button>
                         </div>
                         <div id="actionMsg" class="message" role="status"></div>
                     </div>
-                    <div class="hero-actions" data-liquid-glass="dock" role="group" aria-label="服务器控制">
-                        <span class="liquid-window" aria-hidden="true">
-                            <span class="liquid-sample"><span class="liquid-scene"></span></span>
-                        </span>
-                        <button class="primary success" type="button" data-action="start"><span class="action-icon" aria-hidden="true"></span>启动</button>
-                        <button class="primary warning" type="button" data-action="restart"><span class="action-icon" aria-hidden="true"></span>重启</button>
-                        <button class="primary danger" type="button" data-action="stop"><span class="action-icon" aria-hidden="true"></span>停止</button>
+                    <div class="metrics" role="group" aria-label="运行概览">
+                        <button type="button" class="metric crystal" data-metric="players" title="查看在线玩家">
+                            <span class="metric-text">
+                                <span class="metric-label">在线玩家</span>
+                                <strong id="playerRingCount">—</strong>
+                                <small id="playerDetail">—</small>
+                            </span>
+                            <span class="gauge" aria-hidden="true">
+                                <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28"/><circle cx="32" cy="32" r="28" pathLength="100"/></svg>
+                                <svg class="symbol" aria-hidden="true"><use href="#i-players"/></svg>
+                            </span>
+                        </button>
+                        <button type="button" class="metric crystal" data-metric="cpu" title="查看 CPU 使用率趋势">
+                            <span class="metric-text">
+                                <span class="metric-label">CPU 使用率</span>
+                                <strong id="systemCpu">—</strong>
+                                <small id="systemLoad">—</small>
+                            </span>
+                            <span class="gauge" aria-hidden="true">
+                                <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28"/><circle cx="32" cy="32" r="28" pathLength="100"/></svg>
+                                <svg class="symbol" aria-hidden="true"><use href="#i-cpu"/></svg>
+                            </span>
+                        </button>
+                        <button type="button" class="metric crystal" data-metric="memory" title="查看内存趋势">
+                            <span class="metric-text">
+                                <span class="metric-label">内存</span>
+                                <strong id="systemMemory">—</strong>
+                                <small id="systemMemoryDetail">—</small>
+                            </span>
+                            <span class="gauge" aria-hidden="true">
+                                <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28"/><circle cx="32" cy="32" r="28" pathLength="100"/></svg>
+                                <svg class="symbol" aria-hidden="true"><use href="#i-memory"/></svg>
+                            </span>
+                        </button>
+                        <button type="button" class="metric crystal" data-metric="disk" title="查看磁盘趋势">
+                            <span class="metric-text">
+                                <span class="metric-label">磁盘</span>
+                                <strong id="systemDisk">—</strong>
+                                <small id="systemDiskDetail">—</small>
+                            </span>
+                            <span class="gauge" aria-hidden="true">
+                                <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28"/><circle cx="32" cy="32" r="28" pathLength="100"/></svg>
+                                <svg class="symbol" aria-hidden="true"><use href="#i-disk"/></svg>
+                            </span>
+                        </button>
                     </div>
-                </div>
 
-                <div class="section-heading overview-heading">
-                    <h3 id="overviewTitle">运行概览</h3>
-                </div>
-                <div class="cockpit-grid" role="group" aria-labelledby="overviewTitle">
-                    <article class="cockpit-card cockpit-status">
-                        <span>运行状态</span>
-                        <strong id="cockpitStatus">检测中</strong>
-                        <small id="cockpitBackend">后端：-</small>
-                    </article>
-                    <article class="cockpit-card has-ring">
-                        <div class="ring-gauge" id="playerRing" aria-hidden="true">
-                            <span id="playerRingValue">0%</span>
-                        </div>
-                        <div>
-                            <span>在线玩家</span>
-                            <strong id="playerRingCount">0 / 0</strong>
-                            <small>容量占用</small>
-                        </div>
-                    </article>
-                    <article class="cockpit-card has-ring">
-                        <div class="ring-gauge" id="cpuRing" aria-hidden="true">
-                            <span id="cpuRingValue">-</span>
-                        </div>
-                        <div>
-                            <span>CPU</span>
-                            <strong id="cpuRingText">-</strong>
-                            <small id="cpuRingLoad">负载：-</small>
-                        </div>
-                    </article>
-                    <article class="cockpit-card save-vault">
-                        <span>当前存档</span>
-                        <strong id="dashboardSaveWorld">-</strong>
-                        <small id="dashboardSaveMeta">等待存档状态</small>
-                    </article>
-                </div>
-
-                <section class="system-overview" aria-label="机器状态概览">
-                    <div class="section-heading">
-                        <h3>机器状态概览</h3>
-                        <span class="small muted" id="systemUpdated">每 10 秒自动刷新</span>
-                    </div>
-                    <div class="system-grid">
-                        <article class="system-card">
-                            <span>CPU 使用率</span>
-                            <strong id="systemCpu">-</strong>
-                            <small id="systemLoad">负载：-</small>
-                        </article>
-                        <article class="system-card">
-                            <span>内存</span>
-                            <strong id="systemMemory">-</strong>
-                            <small id="systemMemoryDetail">-</small>
-                        </article>
-                        <article class="system-card">
-                            <span>磁盘</span>
-                            <strong id="systemDisk">-</strong>
-                            <small id="systemDiskDetail">-</small>
-                        </article>
-                        <article class="system-card">
-                            <span>系统运行时间</span>
-                            <strong id="systemUptime">-</strong>
-                            <small>主机 uptime</small>
-                        </article>
-                    </div>
-                    <div class="trend-grid" aria-label="机器状态趋势">
-                        <article class="trend-card">
-                            <span>CPU 趋势</span>
-                            <canvas id="systemCpuChart" class="trend-chart" width="220" height="72"></canvas>
-                        </article>
-                        <article class="trend-card">
-                            <span>内存趋势</span>
-                            <canvas id="systemMemoryChart" class="trend-chart" width="220" height="72"></canvas>
-                        </article>
-                        <article class="trend-card">
-                            <span>磁盘趋势</span>
-                            <canvas id="systemDiskChart" class="trend-chart" width="220" height="72"></canvas>
-                        </article>
-                        <article class="trend-card">
-                            <span>负载趋势</span>
-                            <canvas id="systemLoadChart" class="trend-chart" width="220" height="72"></canvas>
-                        </article>
+                    <div class="insights">
+                        <section class="telemetry crystal" aria-labelledby="trendTitle">
+                            <div class="insight-heading">
+                                <h3 id="trendTitle"><svg class="symbol" aria-hidden="true"><use href="#i-chart"/></svg>资源趋势</h3>
+                                <div class="chart-options" aria-label="趋势指标">
+                                    <button type="button" class="is-active" data-series="cpu">CPU</button>
+                                    <button type="button" data-series="memory">内存</button>
+                                    <button type="button" data-series="disk">磁盘</button>
+                                    <button type="button" data-series="load">负载</button>
+                                </div>
+                            </div>
+                            <div class="plot">
+                                <canvas id="systemChart" width="480" height="140" role="img" aria-label="资源趋势图"></canvas>
+                                <output id="chartTooltip" hidden></output>
+                            </div>
+                            <footer><span id="trendSummary"></span><span id="systemUpdated">等待采样</span></footer>
+                        </section>
+                        <section class="world crystal" aria-labelledby="worldTitle">
+                            <div class="insight-heading">
+                                <h3 id="worldTitle"><svg class="symbol" aria-hidden="true"><use href="#i-saves"/></svg>当前存档</h3>
+                                <button type="button" class="text-link" data-page="saves">管理<svg class="symbol" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+                            </div>
+                            <dl>
+                                <div class="world-id">
+                                    <dt>世界 ID</dt>
+                                    <dd>
+                                        <code id="dashboardSaveWorld">—</code>
+                                        <button id="copyWorld" type="button" title="复制世界 ID" aria-label="复制世界 ID" disabled><svg class="symbol" aria-hidden="true"><use href="#i-copy"/></svg></button>
+                                    </dd>
+                                </div>
+                                <div><dt>存档大小</dt><dd id="saveSize">—</dd></div>
+                                <div><dt>上次保存</dt><dd id="saveTime">—</dd></div>
+                            </dl>
+                        </section>
                     </div>
                 </section>
-            </section>
 
-            <section id="tab-players" class="tab-panel">
-                <div class="panel">
-                    <div class="panel-header">
-                        <div>
-                            <h2>在线玩家</h2>
-                        </div>
-                        <div class="button-row" aria-label="玩家计数和数据来源">
-                            <span id="playerCountBadge" class="soft-pill">0 人</span>
-                            <span id="playerSourceBadge" class="soft-pill">获取中</span>
-                        </div>
-                    </div>
-                    <div class="table-wrap">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th scope="col">玩家名称</th>
-                                    <th scope="col">账号 / Player ID</th>
-                                    <th scope="col">等级 / Ping</th>
-                                </tr>
-                            </thead>
-                            <tbody id="playerList">
-                                <tr><td colspan="3" class="empty">加载中...</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </section>
-
-            <section id="tab-log" class="tab-panel">
-                <div class="panel">
-                    <div class="panel-header">
-                        <div>
-                            <h2>服务器日志</h2>
-                        </div>
-                        <div class="button-row">
-                            <button class="secondary" type="button" id="loadLogBtn">刷新</button>
-                            <button class="glass-toggle" type="button" id="logAutoBtn" role="switch" aria-checked="true"><span>自动刷新</span><span class="glass-switch-track" aria-hidden="true"></span></button>
-                        </div>
-                    </div>
-                    <div class="terminal-toolbar">
-                        <input id="logSearchInput" type="search" aria-label="搜索日志" placeholder="搜索日志关键字">
-                        <div class="terminal-filters" aria-label="日志级别筛选">
-                            <button class="terminal-filter is-active" type="button" data-log-level="all">全部</button>
-                            <button class="terminal-filter" type="button" data-log-level="error">Error</button>
-                            <button class="terminal-filter" type="button" data-log-level="warn">Warn</button>
-                            <button class="terminal-filter" type="button" data-log-level="success">Success</button>
-                        </div>
-                        <button class="glass-toggle" type="button" id="logScrollBtn" role="switch" aria-checked="true"><span>自动滚动</span><span class="glass-switch-track" aria-hidden="true"></span></button>
-                    </div>
-                    <pre id="logContainer" tabindex="0" role="region" aria-label="服务器日志" class="log-box">加载中...</pre>
-                </div>
-            </section>
-
-            <section id="tab-config" class="tab-panel">
-                <div class="panel">
-                    <div class="panel-header">
-                        <div>
-                            <h2>服务器配置</h2>
-                        </div>
-                        <div class="button-row">
-                            <button class="secondary" type="button" id="saveConfigBtn" data-glass-action>保存配置</button>
-                            <button class="primary warning" type="button" id="saveRestartBtn" data-glass-action>保存并重启</button>
-                        </div>
-                    </div>
-                    <div id="configMsg" class="message panel-message" role="status" aria-live="polite"></div>
-                    <div id="configSections" class="config-sections"></div>
-                </div>
-            </section>
-
-            <section id="tab-saves" class="tab-panel">
-                <div class="panel">
-                    <div class="panel-header">
-                        <div>
-                            <h2>存档管理</h2>
-                        </div>
-                        <div class="button-row">
-                            <button class="secondary" type="button" id="refreshSavesBtn">刷新</button>
-                            <button class="secondary" type="button" id="backupCurrentSaveBtn" data-glass-action>备份当前存档</button>
-                            <button class="primary" type="button" id="createSaveSlotBtn" data-glass-action>创建新档</button>
-                            <button class="secondary" type="button" id="importSaveSlotBtn" data-glass-action>导入存档</button>
-                            <button class="secondary" type="button" id="uploadSaveSlotBtn" data-glass-action>上传存档</button>
-                            <input class="visually-hidden" type="file" id="saveUploadInput" accept=".zip,application/zip,application/x-zip-compressed">
-                        </div>
-                    </div>
-                    <div id="saveMsg" class="message panel-message" role="status" aria-live="polite"></div>
-                    <div id="activeSaveCard" class="save-current-card"></div>
-                    <div id="saveSlotList" class="save-slot-list"></div>
-                </div>
-            </section>
-
-            <section id="tab-mods" class="tab-panel">
-                <div class="panel mod-panel">
-                    <div class="panel-header">
-                        <div>
-                            <h2>MOD 管理</h2>
-                        </div>
-                        <div class="button-row">
-                            <button class="secondary" type="button" id="refreshModsBtn">刷新</button>
-                            <button class="primary" type="button" id="uploadModBtn" data-glass-action disabled>上传 MOD</button>
-                            <button class="primary warning" type="button" id="applyModsRestartBtn" data-glass-action disabled>应用并重启</button>
-                            <input class="visually-hidden" type="file" id="modUploadInput" accept=".pak,.zip,application/zip,application/x-zip-compressed" tabindex="-1" aria-label="选择 MOD 文件">
-                        </div>
-                    </div>
-                    <div id="modMsg" class="message panel-message" role="status"></div>
-                    <div class="mod-status-grid">
-                        <article class="mod-status-card">
-                            <span>游戏服务</span>
-                            <strong id="modBackend">-</strong>
-                            <small id="modMode">正在读取游戏状态</small>
-                        </article>
-                        <article class="mod-status-card">
-                            <span>库内 MOD</span>
-                            <strong id="modCount">0</strong>
-                            <small id="modEnabledCount">计划启用 0 个</small>
-                        </article>
-                        <article class="mod-status-card">
-                            <span>待应用变更</span>
-                            <strong id="modPendingCount">0</strong>
-                            <small id="modPendingHint">正在读取变更</small>
-                        </article>
-                    </div>
-                    <div id="modJob" class="mod-job" hidden>
-                        <p id="modJobMessage" role="status"></p>
-                        <button class="secondary" type="button" id="modJobProgressBtn" hidden>查看进度</button>
-                    </div>
-                    <div id="modWarning" class="mod-warning"></div>
-                    <search class="mod-library-tools" aria-label="筛选 MOD">
-                        <input id="modSearch" type="search" aria-label="搜索 MOD" placeholder="搜索名称、版本或备注">
-                        <select id="modFilter" aria-label="筛选 MOD 状态">
-                            <option value="all">全部状态</option>
-                            <option value="pending">待应用</option>
-                            <option value="deployed">已部署</option>
-                            <option value="disabled">未部署</option>
-                        </select>
-                    </search>
-                    <div id="modList" class="mod-list"></div>
-                    <details class="mod-trash">
-                        <summary>废纸篓 <span class="soft-pill" id="modTrashCount">0</span></summary>
-                        <div id="modTrashList" class="mod-trash-list"></div>
-                        <div class="mod-trash-actions">
-                            <button class="secondary danger-soft" type="button" id="emptyModTrashBtn" data-glass-action disabled>清空废纸篓</button>
-                        </div>
-                    </details>
-                    <details class="mod-paths">
-                        <summary>游戏 PAK 部署路径</summary>
-                        <p id="modPakDir">-</p>
-                    </details>
-                </div>
-            </section>
-
-
-            <section id="tab-rcon" class="tab-panel">
-                <div class="panel">
-                    <div class="panel-header">
-                        <div>
-                            <h2>RCON 控制台</h2>
-                        </div>
-                    </div>
-                    <form id="rconForm" class="console-form">
-                        <input id="rconInput" aria-label="RCON 命令" autocomplete="off" placeholder="ShowPlayers / Info / Broadcast 消息">
-                        <button class="primary" type="submit" data-glass-action>发送</button>
-                    </form>
-                    <div class="quick-command-groups">
-                        <div class="quick-command-group">
-                            <h3 id="rconCommonCommands">常用指令</h3>
-                            <div class="quick-command-row" role="group" aria-labelledby="rconCommonCommands">
-                                <button class="quick-command" type="button" data-glass-action data-rcon-command="Info">服务器信息 <small lang="en">Info</small></button>
-                                <button class="quick-command" type="button" data-glass-action data-rcon-command="ShowPlayers">在线玩家 <small lang="en">ShowPlayers</small></button>
-                                <button class="quick-command" type="button" data-glass-action data-rcon-command="Save">保存世界 <small lang="en">Save</small></button>
-                                <button class="quick-command" type="button" data-glass-action data-rcon-command="Broadcast" aria-haspopup="dialog">发送广播 <small lang="en">Broadcast</small></button>
+                <section id="tab-players" class="tab-panel">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <div>
+                                <h2>在线玩家</h2>
+                            </div>
+                            <div class="button-row" aria-label="玩家计数和数据来源">
+                                <span id="playerCountBadge" class="soft-pill">0 人</span>
+                                <span id="playerSourceBadge" class="soft-pill">获取中</span>
                             </div>
                         </div>
-                        <div class="quick-command-group">
-                            <h3 id="rconAdminCommands">服务器管理</h3>
-                            <div class="quick-command-row" role="group" aria-labelledby="rconAdminCommands">
-                                <button class="quick-command" type="button" data-glass-action data-rcon-command="KickPlayer" aria-haspopup="dialog">踢出玩家 <small lang="en">KickPlayer</small></button>
-                                <button class="quick-command" type="button" data-glass-action data-rcon-command="BanPlayer" aria-haspopup="dialog">封禁玩家 <small lang="en">BanPlayer</small></button>
-                                <button class="quick-command" type="button" data-glass-action data-rcon-command="UnBanPlayer" aria-haspopup="dialog">解除封禁 <small lang="en">UnBanPlayer</small></button>
-                                <button class="quick-command" type="button" data-glass-action data-rcon-command="Shutdown" aria-haspopup="dialog">定时关服 <small lang="en">Shutdown</small></button>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">玩家名称</th>
+                                        <th scope="col">账号 / Player ID</th>
+                                        <th scope="col">等级 / Ping</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="playerList">
+                                    <tr><td colspan="3" class="empty">加载中...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <section id="tab-log" class="tab-panel">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <div>
+                                <h2>服务器日志</h2>
+                            </div>
+                            <div class="button-row">
+                                <button class="secondary" type="button" id="loadLogBtn">刷新</button>
+                                <button class="glass-toggle" type="button" id="logAutoBtn" role="switch" aria-checked="true"><span>自动刷新</span><span class="glass-switch-track" aria-hidden="true"></span></button>
                             </div>
                         </div>
-                    </div>
-                    <div id="rconOutput" tabindex="0" role="log" aria-label="RCON 输出" aria-relevant="additions" class="console-output">等待命令...</div>
-                </div>
-            </section>
-
-            <section id="tab-audit" class="tab-panel">
-                <div class="panel">
-                    <div class="panel-header">
-                        <div>
-                            <h2>操作记录</h2>
-                        </div>
-                        <div class="button-row audit-toolbar">
-                            <div class="audit-filters" aria-label="操作记录筛选">
-                                <button class="audit-filter is-active" type="button" data-audit-filter="all">全部</button>
-                                <button class="audit-filter" type="button" data-audit-filter="success">成功</button>
-                                <button class="audit-filter" type="button" data-audit-filter="failed">失败</button>
+                        <div class="terminal-toolbar">
+                            <input id="logSearchInput" type="search" aria-label="搜索日志" placeholder="搜索日志关键字">
+                            <div class="terminal-filters" aria-label="日志级别筛选">
+                                <button class="terminal-filter is-active" type="button" data-log-level="all">全部</button>
+                                <button class="terminal-filter" type="button" data-log-level="error">Error</button>
+                                <button class="terminal-filter" type="button" data-log-level="warn">Warn</button>
+                                <button class="terminal-filter" type="button" data-log-level="success">Success</button>
                             </div>
-                            <button class="secondary" type="button" id="refreshAuditBtn">刷新</button>
+                            <button class="glass-toggle" type="button" id="logScrollBtn" role="switch" aria-checked="true"><span>自动滚动</span><span class="glass-switch-track" aria-hidden="true"></span></button>
                         </div>
+                        <pre id="logContainer" tabindex="0" role="region" aria-label="服务器日志" class="log-box">加载中...</pre>
                     </div>
-                    <div id="auditMsg" class="message panel-message" role="status" aria-live="polite"></div>
-                    <div id="auditList" class="audit-list"></div>
-                </div>
-            </section>
+                </section>
 
-            <section id="tab-update" class="tab-panel">
-                <div class="panel update-panel">
-                    <div class="panel-header">
-                        <div>
-                            <h2>Palworld 更新管理</h2>
+                <section id="tab-config" class="tab-panel">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <div>
+                                <h2>服务器配置</h2>
+                            </div>
+                            <div class="button-row">
+                                <button class="secondary" type="button" id="saveConfigBtn" disabled data-glass-action>保存配置</button>
+                                <button class="primary warning" type="button" id="saveRestartBtn" disabled data-glass-action>保存并重启</button>
+                            </div>
                         </div>
-                        <div class="button-row">
-                            <button class="secondary" type="button" id="checkUpdateBtn" data-glass-action>检查更新</button>
-                            <button class="primary warning" type="button" id="applyUpdateBtn" data-glass-action>立即后台更新</button>
+                        <div id="configMsg" class="message panel-message" role="status" aria-live="polite"></div>
+                        <div class="config-tools">
+                            <input type="search" id="configSearch" placeholder="搜索设置名称或配置键" aria-label="搜索设置名称或配置键" autocomplete="off" spellcheck="false">
+                            <span id="configStats" role="status"></span>
                         </div>
+                        <p id="configEmpty" class="empty-state" hidden>没有匹配的设置，试试中文名称或英文配置键。</p>
+                        <div id="configSections" class="config-sections" inert></div>
                     </div>
-                    <div id="updateMsg" class="message panel-message" role="status" aria-live="polite"></div>
-                    <div class="update-grid">
-                        <article class="update-card">
-                            <span>当前 Manifest</span>
-                            <strong id="updateLocalManifest">-</strong>
-                            <small id="updateLocalBuild">Build -</small>
-                        </article>
-                        <article class="update-card">
-                            <span>最新 Manifest</span>
-                            <strong id="updateLatestManifest">-</strong>
-                            <small id="updateCheckedAt">尚未检查</small>
-                        </article>
-                        <article class="update-card">
-                            <span>更新状态</span>
-                            <strong id="updateAvailability">-</strong>
-                            <small id="updateAutoState">自动更新 -</small>
-                        </article>
-                        <article class="update-card">
-                            <span>后台任务</span>
-                            <strong id="updateServiceState">-</strong>
-                            <small id="updateTimerState">Timer -</small>
-                        </article>
-                    </div>
-                    <div id="updateSteps" class="update-steps"></div>
-                    <pre id="updateLog" tabindex="0" role="region" aria-label="更新日志" class="log-box update-log">等待更新日志...</pre>
-                </div>
-            </section>
+                </section>
 
-            <section id="tab-install" class="tab-panel">
-                <div class="panel install-panel">
-                    <div class="panel-header">
-                        <div>
-                            <h2>Palworld 安装向导</h2>
+                <section id="tab-saves" class="tab-panel">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <div>
+                                <h2>存档管理</h2>
+                            </div>
+                            <div class="button-row">
+                                <button class="secondary" type="button" id="refreshSavesBtn">刷新</button>
+                                <button class="secondary" type="button" id="backupCurrentSaveBtn" data-glass-action>备份当前存档</button>
+                                <button class="primary" type="button" id="createSaveSlotBtn" data-glass-action>创建新档</button>
+                                <button class="secondary" type="button" id="importSaveSlotBtn" data-glass-action>导入存档</button>
+                                <button class="secondary" type="button" id="uploadSaveSlotBtn" data-glass-action>上传存档</button>
+                                <input class="visually-hidden" type="file" id="saveUploadInput" accept=".zip,application/zip,application/x-zip-compressed">
+                            </div>
                         </div>
-                        <div class="button-row">
-                            <button class="secondary" type="button" id="checkInstallBtn" data-glass-action>检查环境</button>
-                            <button class="primary success" type="button" id="installPalworldBtn" data-glass-action>安装 Palworld</button>
-                            <button class="secondary" type="button" id="repairInstallBtn" data-glass-action>修复安装</button>
+                        <div id="saveMsg" class="message panel-message" role="status" aria-live="polite"></div>
+                        <div id="activeSaveCard" class="save-current-card"></div>
+                        <div id="saveSlotList" class="save-slot-list"></div>
+                    </div>
+                </section>
+
+                <section id="tab-mods" class="tab-panel">
+                    <div class="panel mod-panel">
+                        <div class="panel-header">
+                            <div>
+                                <h2>MOD 管理</h2>
+                            </div>
+                            <div class="button-row">
+                                <button class="secondary" type="button" id="refreshModsBtn">刷新</button>
+                                <button class="primary" type="button" id="uploadModBtn" data-glass-action disabled>上传 MOD</button>
+                                <button class="primary warning" type="button" id="applyModsRestartBtn" data-glass-action disabled>应用并重启</button>
+                                <input class="visually-hidden" type="file" id="modUploadInput" accept=".pak,.zip,application/zip,application/x-zip-compressed" tabindex="-1" aria-label="选择 MOD 文件">
+                            </div>
                         </div>
+                        <div id="modMsg" class="message panel-message" role="status"></div>
+                        <div class="mod-status-grid">
+                            <article class="mod-status-card">
+                                <span>游戏服务</span>
+                                <strong id="modBackend">-</strong>
+                                <small id="modMode">正在读取游戏状态</small>
+                            </article>
+                            <article class="mod-status-card">
+                                <span>库内 MOD</span>
+                                <strong id="modCount">0</strong>
+                                <small id="modEnabledCount">计划启用 0 个</small>
+                            </article>
+                            <article class="mod-status-card">
+                                <span>待应用变更</span>
+                                <strong id="modPendingCount">0</strong>
+                                <small id="modPendingHint">正在读取变更</small>
+                            </article>
+                        </div>
+                        <div id="modJob" class="mod-job" hidden>
+                            <p id="modJobMessage" role="status"></p>
+                            <button class="secondary" type="button" id="modJobProgressBtn" hidden>查看进度</button>
+                        </div>
+                        <div id="modWarning" class="mod-warning"></div>
+                        <search class="mod-library-tools" aria-label="筛选 MOD">
+                            <input id="modSearch" type="search" aria-label="搜索 MOD" placeholder="搜索名称、版本或备注">
+                            <select id="modFilter" aria-label="筛选 MOD 状态">
+                                <option value="all">全部状态</option>
+                                <option value="pending">待应用</option>
+                                <option value="deployed">已部署</option>
+                                <option value="disabled">未部署</option>
+                            </select>
+                        </search>
+                        <div id="modList" class="mod-list"></div>
+                        <details class="mod-trash">
+                            <summary>废纸篓 <span class="soft-pill" id="modTrashCount">0</span></summary>
+                            <div id="modTrashList" class="mod-trash-list"></div>
+                            <div class="mod-trash-actions">
+                                <button class="secondary danger-soft" type="button" id="emptyModTrashBtn" data-glass-action disabled>清空废纸篓</button>
+                            </div>
+                        </details>
+                        <details class="mod-paths">
+                            <summary>游戏 PAK 部署路径</summary>
+                            <p id="modPakDir">-</p>
+                        </details>
                     </div>
-                    <div id="installMsg" class="message panel-message" role="status" aria-live="polite"></div>
-                    <div class="install-grid">
-                        <article class="install-card">
-                            <span>Palworld 目录</span>
-                            <strong id="installPalworldDir">-</strong>
-                            <small id="installPalworldState">未检查</small>
-                        </article>
-                        <article class="install-card">
-                            <span>SteamCMD</span>
-                            <strong id="installSteamcmdState">-</strong>
-                            <small id="installSteamcmdPath">-</small>
-                        </article>
-                        <article class="install-card">
-                            <span>系统环境</span>
-                            <strong id="installSystemState">-</strong>
-                            <small id="installUserState">-</small>
-                        </article>
-                        <article class="install-card">
-                            <span>安装任务</span>
-                            <strong id="installServiceState">-</strong>
-                            <small id="installPanelState">-</small>
-                        </article>
+                </section>
+
+
+                <section id="tab-rcon" class="tab-panel">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <div>
+                                <h2>RCON 控制台</h2>
+                            </div>
+                        </div>
+                        <form id="rconForm" class="console-form">
+                            <input id="rconInput" aria-label="RCON 命令" autocomplete="off" placeholder="ShowPlayers / Info / Broadcast 消息">
+                            <button class="primary" type="submit" data-glass-action>发送</button>
+                        </form>
+                        <div class="quick-command-groups">
+                            <div class="quick-command-group">
+                                <h3 id="rconCommonCommands">常用指令</h3>
+                                <div class="quick-command-row" role="group" aria-labelledby="rconCommonCommands">
+                                    <button class="quick-command" type="button" data-glass-action data-rcon-command="Info">服务器信息 <small lang="en">Info</small></button>
+                                    <button class="quick-command" type="button" data-glass-action data-rcon-command="ShowPlayers">在线玩家 <small lang="en">ShowPlayers</small></button>
+                                    <button class="quick-command" type="button" data-glass-action data-rcon-command="Save">保存世界 <small lang="en">Save</small></button>
+                                    <button class="quick-command" type="button" data-glass-action data-rcon-command="Broadcast" aria-haspopup="dialog">发送广播 <small lang="en">Broadcast</small></button>
+                                </div>
+                            </div>
+                            <div class="quick-command-group">
+                                <h3 id="rconAdminCommands">服务器管理</h3>
+                                <div class="quick-command-row" role="group" aria-labelledby="rconAdminCommands">
+                                    <button class="quick-command" type="button" data-glass-action data-rcon-command="KickPlayer" aria-haspopup="dialog">踢出玩家 <small lang="en">KickPlayer</small></button>
+                                    <button class="quick-command" type="button" data-glass-action data-rcon-command="BanPlayer" aria-haspopup="dialog">封禁玩家 <small lang="en">BanPlayer</small></button>
+                                    <button class="quick-command" type="button" data-glass-action data-rcon-command="UnBanPlayer" aria-haspopup="dialog">解除封禁 <small lang="en">UnBanPlayer</small></button>
+                                    <button class="quick-command" type="button" data-glass-action data-rcon-command="Shutdown" aria-haspopup="dialog">定时关服 <small lang="en">Shutdown</small></button>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="rconOutput" tabindex="0" role="log" aria-label="RCON 输出" aria-relevant="additions" class="console-output">等待命令...</div>
                     </div>
-                    <div id="installChecks" class="install-checks"></div>
-                    <div id="installSteps" class="update-steps"></div>
-                    <pre id="installLog" tabindex="0" role="region" aria-label="安装日志" class="log-box update-log">等待安装日志...</pre>
-                </div>
-            </section>
-        </main>
+                </section>
+
+                <section id="tab-audit" class="tab-panel">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <div>
+                                <h2>操作记录</h2>
+                            </div>
+                            <div class="button-row audit-toolbar">
+                                <div class="audit-filters" aria-label="操作记录筛选">
+                                    <button class="audit-filter is-active" type="button" data-audit-filter="all">全部</button>
+                                    <button class="audit-filter" type="button" data-audit-filter="success">成功</button>
+                                    <button class="audit-filter" type="button" data-audit-filter="failed">失败</button>
+                                </div>
+                                <button class="secondary" type="button" id="refreshAuditBtn">刷新</button>
+                            </div>
+                        </div>
+                        <div id="auditMsg" class="message panel-message" role="status" aria-live="polite"></div>
+                        <div id="auditList" class="audit-list"></div>
+                    </div>
+                </section>
+
+                <section id="tab-update" class="tab-panel">
+                    <div class="panel update-panel">
+                        <div class="panel-header">
+                            <div>
+                                <h2>Palworld 更新管理</h2>
+                            </div>
+                            <div class="button-row">
+                                <button class="secondary" type="button" id="checkUpdateBtn" data-glass-action>检查更新</button>
+                                <button class="primary warning" type="button" id="applyUpdateBtn" data-glass-action>立即后台更新</button>
+                            </div>
+                        </div>
+                        <div id="updateMsg" class="message panel-message" role="status" aria-live="polite"></div>
+                        <div class="update-grid">
+                            <article class="update-card">
+                                <span>当前 Manifest</span>
+                                <strong id="updateLocalManifest">-</strong>
+                                <small id="updateLocalBuild">Build -</small>
+                            </article>
+                            <article class="update-card">
+                                <span>最新 Manifest</span>
+                                <strong id="updateLatestManifest">-</strong>
+                                <small id="updateCheckedAt">尚未检查</small>
+                            </article>
+                            <article class="update-card">
+                                <span>更新状态</span>
+                                <strong id="updateAvailability">-</strong>
+                                <small id="updateAutoState">自动更新 -</small>
+                            </article>
+                            <article class="update-card">
+                                <span>后台任务</span>
+                                <strong id="updateServiceState">-</strong>
+                                <small id="updateTimerState">Timer -</small>
+                            </article>
+                        </div>
+                        <div id="updateSteps" class="update-steps"></div>
+                        <pre id="updateLog" tabindex="0" role="region" aria-label="更新日志" class="log-box update-log">等待更新日志...</pre>
+                    </div>
+                </section>
+
+                <section id="tab-install" class="tab-panel">
+                    <div class="panel install-panel">
+                        <div class="panel-header">
+                            <div>
+                                <h2>Palworld 安装向导</h2>
+                            </div>
+                            <div class="button-row">
+                                <button class="secondary" type="button" id="checkInstallBtn" data-glass-action>检查环境</button>
+                                <button class="primary success" type="button" id="installPalworldBtn" data-glass-action>安装 Palworld</button>
+                                <button class="secondary" type="button" id="repairInstallBtn" data-glass-action>修复安装</button>
+                            </div>
+                        </div>
+                        <div id="installMsg" class="message panel-message" role="status" aria-live="polite"></div>
+                        <div class="install-grid">
+                            <article class="install-card">
+                                <span>Palworld 目录</span>
+                                <strong id="installPalworldDir">-</strong>
+                                <small id="installPalworldState">未检查</small>
+                            </article>
+                            <article class="install-card">
+                                <span>SteamCMD</span>
+                                <strong id="installSteamcmdState">-</strong>
+                                <small id="installSteamcmdPath">-</small>
+                            </article>
+                            <article class="install-card">
+                                <span>系统环境</span>
+                                <strong id="installSystemState">-</strong>
+                                <small id="installUserState">-</small>
+                            </article>
+                            <article class="install-card">
+                                <span>安装任务</span>
+                                <strong id="installServiceState">-</strong>
+                                <small id="installPanelState">-</small>
+                            </article>
+                        </div>
+                        <div id="installChecks" class="install-checks"></div>
+                        <div id="installSteps" class="update-steps"></div>
+                        <pre id="installLog" tabindex="0" role="region" aria-label="安装日志" class="log-box update-log">等待安装日志...</pre>
+                    </div>
+                </section>
+            </main>
+        </div>
+        <nav class="phone-dock crystal" aria-label="快速导航">
+            <span class="phone-indicator" data-liquid-glass="lens" aria-hidden="true"></span>
+            <button type="button" data-page="dashboard" aria-current="page"><svg class="symbol" aria-hidden="true"><use href="#i-dashboard"/></svg>首页</button>
+            <button type="button" data-page="players"><svg class="symbol" aria-hidden="true"><use href="#i-players"/></svg>玩家</button>
+            <button type="button" data-page="config"><svg class="symbol" aria-hidden="true"><use href="#i-config"/></svg>配置</button>
+            <button type="button" data-page="saves"><svg class="symbol" aria-hidden="true"><use href="#i-saves"/></svg>存档</button>
+            <button id="morePages" type="button" aria-expanded="false" aria-controls="sidebar"><svg class="symbol" aria-hidden="true"><use href="#i-more"/></svg>更多</button>
+        </nav>
     </div>
 
     <div id="configConfirmModal" class="modal-backdrop" aria-hidden="true">
@@ -512,10 +560,10 @@
         <div id="toastList"></div>
     </aside>
 
-    <script src="{{ url_for('static', filename='glass-feedback.js', v=app_version) }}"></script>
-    <script src="{{ url_for('static', filename='glass-fields.js', v=app_version) }}"></script>
-    <script src="{{ url_for('static', filename='app.js', v=app_version) }}"></script>
-    <script src="{{ url_for('static', filename='glass-controls.js', v=app_version) }}"></script>
-    <script src="{{ url_for('static', filename='liquid-glass.js', v=app_version) }}"></script>
+    <script src="/static/glass-feedback.js?v={{.}}-settings"></script>
+    <script src="/static/glass-fields.js?v={{.}}-settings"></script>
+    <script src="/static/app.js?v={{.}}-settings"></script>
+    <script src="/static/glass-controls.js?v={{.}}-settings"></script>
+    <script src="/static/liquid-glass.js?v={{.}}-settings"></script>
 </body>
 </html>
