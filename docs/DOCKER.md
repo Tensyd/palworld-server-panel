@@ -1,9 +1,9 @@
-# Docker Compose 部署
+# Docker Compose 部署 · v4.0.0
 
-Docker Compose 是推荐部署方式。它会启动两个容器：
+推荐在 Linux x86-64 主机上使用 Docker Compose。它会启动两个容器。
 
-- `palworld`：安装并运行 Palworld Dedicated Server
-- `panel`：运行 Web 管理面板，并通过 Docker socket 控制固定 Palworld 容器
+- `palworld` 安装并运行 Palworld Dedicated Server。
+- `panel` 运行 Go 面板，按需调用 Rust 文件处理程序，并通过 Docker socket 控制指定的游戏容器。
 
 从 v3.0.0 升级请参考[Go 与 Rust 迁移指南](GO_RUST.md)。构建阶段会下载 Go 和 Rust 工具链镜像，宿主机无需安装编译器。
 
@@ -15,53 +15,64 @@ Docker Compose 是推荐部署方式。它会启动两个容器：
 - 至少 8 GB 内存，建议 16 GB+
 - 足够磁盘空间，建议预留 20 GB+
 
-## 快速开始
+## 全新部署
+
+以下命令只用于首次安装。已有服务器请保留原来的 `.env`，按下方“升级面板”一节操作。也可直接解压 [4.0 源码包](https://github.com/Tensyd/palworld-server-panel/releases/download/v4.0.0/palworld-server-panel-v4.0.0-source.tar.gz)，进入解压后的目录，从复制环境文件开始。
 
 ```bash
-git clone https://github.com/Tensyd/palworld-server-panel.git
+git clone --depth 1 --branch v4.0.0 https://github.com/Tensyd/palworld-server-panel.git
 cd palworld-server-panel
 cp .env.example .env
 ```
 
-编辑 `.env`：
+将 `.env` 的 `RCON_PASSWORD` 改成独立的随机密码。这个值用作游戏管理员密码。面板没有内置登录系统。
 
-```env
-RCON_PASSWORD=your-strong-rcon-password
+默认 Compose 会在宿主机发布 RCON。若只有面板需要连接 RCON，在启动前从 `palworld` 的 `ports` 列表中删除含 `RCON_PORT` 的那一行。保留环境变量，面板仍可通过内部网络的 `palworld:25575` 连接。若仅需宿主机上的外部工具访问，可把同一行改成下面的回环映射。
+
+```yaml
+- "127.0.0.1:${RCON_PORT:-25575}:${RCON_PORT:-25575}/tcp"
 ```
 
 首次启动时，容器会通过 SteamCMD 匿名下载游戏服务端。`SERVER_NAME`、`SERVER_DESCRIPTION` 和 `SERVER_MAX_PLAYERS` 用于初始化 `PalWorldSettings.ini`。之后请在面板的“服务器配置”里修改已有设置并重启游戏。重建容器时会保留已有值，端口和管理员密码仍由部署环境管理。
 
 ```bash
+docker compose config --quiet
 docker compose up -d --build
 ```
 
-查看启动日志：
+使用下方命令跟踪启动日志。按 `Ctrl+C` 即可退出日志跟踪。
 
 ```bash
 docker compose logs -f palworld
 ```
 
-面板默认仅绑定宿主机回环地址：
+面板默认仅绑定宿主机 [127.0.0.1:8080](http://127.0.0.1:8080)。远程访问可在自己的电脑上建立 SSH 隧道，将 `user@server` 替换成实际用户名和服务器地址。保持连接后在本机浏览器打开同一地址。
 
-```text
-http://127.0.0.1:8080
+```bash
+ssh -N -L 8080:127.0.0.1:8080 user@server
 ```
 
-请通过同机 Nginx/Caddy、SSH 隧道或可信私有网络入口访问，不要将没有登录系统的面板直接暴露到公网。同机 Nginx 示例：
+如使用反向代理，请同时配置身份验证和访问控制。详见[安全说明](SECURITY.md)。
 
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:8080;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-}
+## 升级面板
+
+从 3.0 升级前先按[迁移与回退说明](GO_RUST.md)保存世界，停止游戏与旧面板，备份整个 `data/`、`.env` 和自定义 Compose 文件。以下命令适用于原先通过 Git 安装的干净工作区，沿用相同项目名和目录。先检查 `git status`，保留本地修改。使用源码压缩包时，将已核验的新源码放入原项目，保留原有挂载和环境配置，从 Compose 校验开始。
+
+```bash
+git status --short
+git fetch origin tag v4.0.0
+git switch --detach v4.0.0
+docker compose config --quiet
+docker compose build
+docker compose up -d --no-build
+docker compose ps
+docker compose exec -T panel panel --version
+docker compose exec -T panel panel-files --version
 ```
+
+`up` 会启动游戏，包括维护前已停服的实例。要延后开服，可先完成构建，等计划开服时再执行 `up`。两个程序都应报告 `4.0.0`。检查原世界 ID、旧存档槽、配置与 MOD 状态后再让玩家加入。仅执行 `docker compose restart` 不会更新镜像。
 
 ## 端口
-
-默认端口：
 
 | 用途 | 端口 |
 | --- | --- |
@@ -72,20 +83,13 @@ location / {
 
 游戏、Query 和 RCON 的自定义端口会同步写入容器端口映射和游戏配置。面板的容器端口固定为 `8080`，宿主机端口由 `PANEL_PORT` 决定。
 
-如果服务器有防火墙，请至少放行游戏端口。
-
-```bash
-8211/udp
-27015/udp
-```
-
-`25575/tcp` 是 RCON 端口，建议只在可信网络内开放。面板 `8080/tcp` 默认不需要对公网放行。
+按需为玩家开放游戏和查询端口。请限制 RCON 的访问范围，并保留面板的回环绑定。详见 [Docker 端口发布说明](https://docs.docker.com/engine/network/port-publishing/)。
 
 ## 内部 REST 玩家列表
 
-面板可以通过 Palworld REST API 获取准确的在线玩家列表。REST 默认仅在 Docker Compose 内部网络的 `palworld:8212` 上可访问，**不会**发布到宿主机或公网。
+示例环境文件默认关闭 REST。启用后，面板会尝试从游戏 REST 接口读取玩家列表。示例 Compose 使用内部地址 `palworld:8212`，没有对应的宿主机端口映射。
 
-在 `.env` 中启用：
+按需在 `.env` 中启用以下选项。
 
 ```env
 PALWORLD_REST_ENABLED=true
@@ -102,11 +106,11 @@ PALWORLD_REST_PASSWORD=
 docker compose up -d
 ```
 
-不要在 `ports:` 中添加 `8212:8212`。REST 使用 HTTP Basic Auth；如确有其他工具需要跨网络访问，请通过 TLS 反向代理和严格防火墙规则保护它。
+不要在 `ports:` 中添加 `8212:8212`。REST 使用 HTTP Basic Auth。启用后，启动过程会写入 REST 开关和端口。若要完全关闭游戏 REST，调整环境变量后也要核对游戏配置。详见[配置速查](CONFIGURATION.md)。
 
 ## 数据持久化
 
-默认目录：
+默认使用以下三个宿主机目录。
 
 ```text
 data/palworld
@@ -118,19 +122,19 @@ data/panel
 
 正常停服时，游戏容器会尝试用 RCON 执行 `Save`、`Shutdown 1`，等待游戏退出。若 RCON 不可用或超时，再向启动脚本和游戏进程发送终止信号。Compose 预留 60 秒停服时间。请勿用强制结束进程代替正常停服。
 
-MOD 管理相关路径：
+MOD 相关文件位于以下目录。
 
 ```text
 data/palworld/Pal/Content/Paks/~mods  # 已启用的 PAK/SIG MOD
-data/palworld/Pal/Content/Paks/Mods   # 官方 Info.json / Workshop-style MOD
+data/palworld/Pal/Content/Paks/Mods/Workshop  # 旧版 Workshop 数据
 data/panel/mod-library                # 禁用、导入记录、元数据、废纸篓
 ```
 
-面板只负责上传、识别、移动、启用状态维护和重启流程，不保证每个第三方 MOD 都能在 Linux/Docker Palworld 服务端正常运行。安装 MOD 前建议先在“存档管理”里备份当前存档。
+面板检查文件结构并管理部署，具体 MOD 的兼容性取决于游戏版本和客户端。手动备份前先保存世界并停服。详见 [MOD 管理](MODS.md)。
 
-## 更新
+## 更新游戏服务端
 
-通过面板“更新管理”执行以下流程：
+Docker 使用手动更新。面板的“更新管理”负责游戏文件，面板本身按上方“升级面板”更新。
 
 1. 检测本地与 Steam 最新 depot manifest。
 2. 运行中的服务器先执行 RCON 保存。停服备份后，创建更新请求并启动 Palworld 容器。
@@ -143,7 +147,7 @@ data/panel/mod-library                # 禁用、导入记录、元数据、废�
 
 下载期间若面板重启，面板会按请求 ID 继续核对原任务。游戏容器更新成功时，如果启动脚本先前复制的 `steamclient.so` 与旧版发行文件一致，容器会同步更新这份运行库。自定义文件和符号链接会保留。
 
-如需观察 SteamCMD 进度：
+运行以下命令查看 SteamCMD 进度。
 
 ```bash
 docker compose logs -f palworld
@@ -159,25 +163,8 @@ docker compose restart palworld
 docker compose down
 ```
 
-彻底删除容器但保留数据：
-
-```bash
-docker compose down
-docker compose up -d
-```
-
-彻底删除所有数据需要手动删除 `data/`，请谨慎：
-
-```bash
-rm -rf data/
-```
+默认绑定挂载下，`docker compose down` 停止并移除容器，宿主机上的 `data/` 仍会保留。切勿把删除 `data/` 当作升级或故障恢复步骤。
 
 ## 安全提醒
 
-Docker 模式会挂载：
-
-```text
-/var/run/docker.sock
-```
-
-面板代码只控制 `.env` 里配置的 `PALWORLD_CONTAINER_NAME`，但 Docker socket 本身权限很高。请只在自用、内网、Tailscale 或可信反代后部署。
+面板挂载 `/var/run/docker.sock`。即使应用只操作指定容器，也应当将面板访问权限视为高权限。请阅读[访问边界与备份建议](SECURITY.md)。

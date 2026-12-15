@@ -1,4 +1,4 @@
-# MOD 管理
+# MOD 管理 · 4.0
 
 面板管理 Linux 专用服务器的 PAK 文件。Docker 和原生 systemd 部署共用 MOD 库、部署流程和恢复记录。
 
@@ -12,7 +12,11 @@
 
 面板会检查 PAK 的文件格式，并拒绝空文件、路径冲突、符号链接和包含原生可执行文件或安装脚本的 ZIP。使用需要 UE4SS、Lua 或 `.utoc/.ucas`（IoStore）的 MOD 时，请向作者确认是否另有适用于 Linux 服务端的独立 PAK 版本。可从自己的 Steam 客户端取得 Workshop 文件，将单个带 `Info.json` 的包压成 ZIP 后导入。Pocketpair 的原生服务端 Workshop 加载器目前仅支持 Windows。Linux 面板部署符合条件的包时保留原始清单，并把服务端 PAK 部署到 `Pal/Content/Paks/~mods`。[Pocketpair 服务端 MOD 指南](https://docs.palworldgame.com/settings-and-operation/mod/)
 
-上传文件和解压内容的默认大小上限为 1 GiB，可通过 `MOD_UPLOAD_MAX_BYTES` 设置。
+上传文件和解压内容的默认大小上限为 1 GiB，可通过 `MOD_UPLOAD_MAX_BYTES` 设置。部署反向代理时，请同步核对请求体大小和上传超时。
+
+## 从 3.0 升级
+
+保留游戏的 `Pal/Content/Paks/` 与面板的 `mod-library/`。先检查原来启用的项目和待应用变更，再按计划部署。请使用同一发行版的 `panel` 与 `panel-files`。Docker 可运行 `docker compose exec -T panel panel-files --version` 核对版本，原生默认运行 `/usr/local/lib/palworld-panel/panel-files --version`。详见[迁移步骤](GO_RUST.md)。
 
 ## 从入库到应用
 

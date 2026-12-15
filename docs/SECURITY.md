@@ -1,73 +1,33 @@
-# 安全说明
+# 访问控制与备份
 
-## 默认安全模型
+## 先限制面板访问
 
-本项目默认面向自用、内网和可信网络环境，不内置登录系统。
+Palworld Server Panel 4.0 没有内置账号登录。可以访问管理页面的人能够修改配置、操作存档、执行 RCON 和控制游戏服务。游戏的玩家密码与管理员密码都不能保护面板页面。
 
-推荐部署在：
+| 部署 | 初始监听 | 建议 |
+| --- | --- | --- |
+| Docker Compose | 宿主机 `127.0.0.1:8080` | 保留回环绑定，按需用 SSH 隧道或带身份验证的反向代理访问 |
+| 原生 systemd | 未指定 `PANEL_BIND` 时为 `0.0.0.0:8080` | 安装时设置 `PANEL_BIND=127.0.0.1`，已有实例核对 `/etc/palworld-panel.env` 后重启面板 |
 
-- Tailscale
-- ZeroTier
-- VPN
-- 内网
-- 带认证的反向代理后面
+反向代理应保护整个站点，包括 `/api/`、上传、下载和实时日志。仅转发请求不提供身份验证。让外部用户通过带认证的 HTTPS 入口或受限私网访问，避免绕过代理直连后端。
 
-## 不要公开提交的文件
+## 游戏管理端口
 
-不要提交：
+- 首次部署前将 `RCON_PASSWORD` 设为独立的随机密码。它会写入游戏的 `AdminPassword`。请不要与玩家进服密码或其他账户共用。
+- Compose 默认将 `25575/tcp` 发布到宿主机。只供面板使用时，可按 [Docker 指南](DOCKER.md) 删除这个端口的宿主机映射，保留内部连接。需要宿主机工具时可绑定 `127.0.0.1`。参阅 [Docker 端口发布说明](https://docs.docker.com/engine/network/port-publishing/)。
+- 可选 REST 默认关闭。启用后，示例部署通过内部网络连接 `palworld:8212`，无需将端口发布到宿主机。
 
-```text
-.env
-/etc/palworld-panel.env
-data/
-save-slots/
-config-backups/
-*.log
-```
+## 管理权限
 
-这些文件可能包含：
+Docker 面板挂载 `/var/run/docker.sock` 以读取日志、查询状态和管理指定的容器。Docker 守护进程拥有很高的主机权限，只应将面板开放给可信管理员。参阅 [Docker 守护进程安全说明](https://docs.docker.com/engine/security/)。
 
-- RCON 密码
-- 面板密钥
-- 存档
-- 审计日志
-- 服务器路径信息
+原生安装器以 root 安装依赖、程序、系统服务和 [sudoers 规则](../deploy/palworld-panel.sudoers)。日常服务使用专用账户，默认是 `demo`。sudoers 允许它操作指定游戏服务、读取相关日志、修复存档和配置目录属主，并触发指定的安装或更新任务。
 
-## Docker 模式风险
+Rust 文件处理程序与面板使用相同的系统身份。它会检查 ZIP 和 PAK 的结构与大小。请只部署可信来源的 MOD，先用世界副本测试兼容性。
 
-Docker 模式需要挂载：
+## 备份与反馈
 
-```text
-/var/run/docker.sock
-```
-
-Docker socket 权限很高。面板只控制 `.env` 中指定的 Palworld 容器，但如果你把面板暴露到不可信网络，仍然有风险。
-
-## systemd 模式权限
-
-原生安装器会创建受限 sudoers，只允许固定命令：
-
-- 启动、停止、重启 Palworld 服务
-- 查看 Palworld 服务状态
-- 查看 Palworld journal 日志
-- 修复 Palworld 存档和配置目录权限
-- 启动固定的安装/更新 systemd oneshot
-
-它不会给面板通用 root shell 权限。
-
-## RCON
-
-请使用强密码：
-
-```env
-RCON_PASSWORD=your-long-random-password
-```
-
-不要把 RCON 端口直接暴露到公网。
-
-## 建议
-
-- 只在可信网络访问面板
-- 定期备份 `data/` 或 `/home/<user>/palworld`
-- 更新前先备份存档
-- 发布仓库前检查 `.env` 和日志没有被提交
+1. 在升级、切换世界或部署 MOD 前，先保存世界并正常停服。把备份保存在部署目录外，限制读取权限。
+2. Docker 备份 `.env`、自定义 Compose 文件及完整的 `data/`。原生部署备份 `/etc/palworld-panel.env`、游戏目录、面板数据目录和自定义服务配置。恢复演练请使用副本。
+3. 向公开 Issue 提交日志或截图前，移除密码、玩家身份信息、地址、路径和私人服务器数据。不要上传环境文件、游戏 INI、存档、审计日志或未经处理的 `docker compose config` 输出。
+4. 下载发布包后按[原生部署指南](SYSTEMD.md)核对 SHA-256，确认文件名和版本号均与发行页一致。

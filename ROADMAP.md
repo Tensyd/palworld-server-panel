@@ -1,34 +1,28 @@
 # Roadmap
 
-This roadmap keeps the project focused on a simple promise: make Palworld dedicated server hosting easier, safer, and nicer to look at.
+## Shipped in 4.0.0
 
-## Current Focus
+- The Go panel serves the embedded web UI and handles game operations. A Rust worker processes save and mod uploads.
+- Linux x86-64 users can choose a prebuilt systemd installer or build both Docker Compose services from the release source.
+- The dashboard has desktop and mobile layouts, resource history, system appearance and reduced transparency. Animations follow the operating system’s reduced motion preference.
+- The settings editor supports Chinese labels and INI key search, crossplay selection and deployment-managed fields. See the [settings reference](docs/CONFIGURATION.md).
+- The panel tracks interrupted updates, checks Steam manifests and restores the original service state after successful updates and save switches.
 
-- Stable Docker Compose one-click deployment.
-- Reliable Ubuntu/Debian systemd installer.
-- Clear save-slot workflows: backup, import, upload, switch, and delete.
-- Pleasant glass-style UI with useful status feedback.
+See the [4.0.0 release notes](docs/releases/v4.0.0.md) and the [migration and rollback guide](docs/GO_RUST.md).
 
 ## Planned
 
-- Add optional scheduled backups.
-- Add a richer backup restore view with backup sizes and timestamps.
-- Add optional panel login for users who want to expose it behind a reverse proxy.
-- Add Docker host validation and clearer first-run diagnostics.
-- Add more screenshots and short demo GIFs to the README.
-- Add theme controls for users who prefer less animation.
+- Optional scheduled backups and a restore view with sizes and timestamps.
+- Optional panel login for installations behind a reverse proxy.
+- More Docker host checks and clearer first-run diagnostics.
 
-## Later Ideas
+## Ideas under consideration
 
-- Multi-server management.
-- Web-based audit log export.
-- More Palworld config presets.
-- Optional update notifications through webhook providers.
-- More complete Docker mode test coverage.
+- Multi-server management and audit log export.
+- More configuration presets and optional update notifications.
+- Additional coverage of Docker upgrades, interrupted downloads and recovery.
 
-## Not Planned For The First Stable Release
+## Outside the current scope
 
-- Kubernetes deployment.
-- Public SaaS hosting.
-- Multi-user permission roles.
-- Windows native service management.
+- Kubernetes deployment and public SaaS hosting.
+- Multi-user roles and native Windows service management.

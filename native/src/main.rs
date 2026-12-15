@@ -34,6 +34,10 @@ fn process() -> Result<Value> {
 }
 
 fn main() -> ExitCode {
+    if env::args().nth(1).as_deref() == Some("--version") {
+        println!("panel-files {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
     match process() {
         Ok(metadata) => {
             println!("{metadata}");

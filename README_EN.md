@@ -1,254 +1,131 @@
 # Palworld Server Panel
 
-[简体中文](README.md) | [English](README_EN.md)
+[简体中文](README.md) · [English](README_EN.md)
 
+[![Release](https://img.shields.io/badge/release-v4.0.0-blue.svg)](https://github.com/Tensyd/palworld-server-panel/releases/tag/v4.0.0)
 [![CI](https://github.com/Tensyd/palworld-server-panel/actions/workflows/ci.yml/badge.svg)](https://github.com/Tensyd/palworld-server-panel/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED.svg)](docs/DOCKER.md)
 [![Go](https://img.shields.io/badge/Go-1.25%2B-00ADD8.svg)](go.mod)
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-B7410E.svg)](native/Cargo.toml)
-[![Release](https://img.shields.io/badge/release-v3.0.0-blue.svg)](docs/releases/v3.0.0.md)
+[![License MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-A modern web panel for managing a Palworld Dedicated Server. It focuses on **automation, low-maintenance operations, and a liquid glass interface**. Features include one-command Docker Compose deployment, an installation wizard, save management, visual configuration, RCON, logs, host monitoring, manual updates, audit history, and PAK mod management. It is designed for personal servers, friends-only servers, and private-network administration.
+Manage a Linux Palworld Dedicated Server from your browser. Install the game, back up worlds, adjust settings, deploy mods and update the server from one panel. The web interface is in Simplified Chinese.
 
-> The panel does not include authentication by default. Run it only on a private network or behind Tailscale, ZeroTier, or a trusted authenticated reverse proxy.
+**Version 4.0.0** uses Go for the web service and maintenance tasks. A Rust worker validates save and mod uploads. The web assets are embedded, so the panel runs without Python, Gunicorn or Node.js.
 
-This branch migrates v3.0.0 to Go and Rust while keeping the same browser interface, data directories and HTTP routes. Back up your data before upgrading. See the [migration and rollback guide](docs/GO_RUST.md).
+[Release notes](docs/releases/v4.0.0.md) · [Migration and rollback](docs/GO_RUST.md) · [Settings reference](docs/CONFIGURATION.md) · [Linux x86-64 installer](https://github.com/Tensyd/palworld-server-panel/releases/download/v4.0.0/palworld-server-panel-v4.0.0-linux-amd64.tar.gz)
 
-## Why Use It
+> [!IMPORTANT]
+> The panel has no built-in login. Use localhost, an SSH tunnel, a trusted private network or an authenticated reverse proxy. Replace the sample `RCON_PASSWORD` before starting. Stop the game and back up the environment and data directories before upgrading.
 
-- **Straightforward deployment**: Docker Compose is the recommended option, with a native Ubuntu/Debian systemd installer also available.
-- **Guided installation**: The built-in wizard checks the environment and installs or repairs Palworld, SteamCMD, systemd services, and permissions.
-- **Reliable updates**: Check for updates and start background updates from the panel, with stale manifest recovery, interrupted-download resumption, and visible status and logs.
-- **Save management**: Create backups, import ZIP archives, create worlds, switch save slots, and delete saves.
-- **Mod management** covers standalone PAK and multi-PAK ZIP import, staged changes, background deployment, and trash recovery.
-- **Server settings** can be searched by Chinese label or INI key. Select crossplay platforms, identify deployment-managed options and review a diff before saving only the fields you changed.
-- **Liquid glass interface** with a grouped sidebar and mobile bottom navigation. Select a metric to view CPU, memory or disk history, or switch to system load. The appearance menu offers light, dark and system themes plus reduced transparency. Animations follow the system’s reduced motion preference.
-- **Complete operations view**: Server status, online players, logs, configuration, RCON, saves, updates, audit history, and host monitoring are available on one page.
-- **Auditable operations**: Administrative actions are written to an audit log.
-- **Native build** uses Go for the control API, maintenance tasks and embedded pages. A Rust worker validates uploads on demand. The browser uses plain CSS and JavaScript.
+![Dashboard with server status, player count, resource history and active world](docs/screenshots/dashboard.png)
 
-## Screenshots
+[Mobile layout](docs/screenshots/mobile.png) · [Installer](docs/screenshots/installer.png) · [Update manager](docs/screenshots/updates.png)
 
-![Dashboard](docs/screenshots/dashboard.png)
+## Choose a deployment
 
-[View the mobile layout](docs/screenshots/mobile.png)
-
-| Visual Configuration | Save Management |
+| Use case | Downloads and guides |
 | --- | --- |
-| ![Config](docs/screenshots/config.png) | ![Save slots](docs/screenshots/saves.png) |
+| New Docker Compose installation | [Source bundle](https://github.com/Tensyd/palworld-server-panel/releases/download/v4.0.0/palworld-server-panel-v4.0.0-source.tar.gz) · [Docker guide](docs/DOCKER.md) |
+| Ubuntu or Debian x86-64 with systemd | [Prebuilt installer](https://github.com/Tensyd/palworld-server-panel/releases/download/v4.0.0/palworld-server-panel-v4.0.0-linux-amd64.tar.gz) · [Checksums](https://github.com/Tensyd/palworld-server-panel/releases/download/v4.0.0/SHA256SUMS) · [Native guide](docs/SYSTEMD.md) |
+| Existing 3.0 server | [Migration guide](docs/GO_RUST.md) · [FAQ](docs/FAQ.md) |
 
-| Manual Updates | Installation Wizard |
-| --- | --- |
-| ![Update manager](docs/screenshots/updates.png) | ![Installer](docs/screenshots/installer.png) |
+### Docker Compose quick start
 
-## Automation
-
-- **First-run setup**: In Docker mode, the Palworld container installs SteamCMD and Palworld Dedicated Server on its first start.
-- **Environment checks**: The installation wizard checks apt, systemd, the Rust file worker, curl, tar, SteamCMD, Palworld, environment variables, and service state.
-- **Configuration workflow**: Before saving, the panel shows changed fields. Save-and-restart displays each step from writing the configuration through service recovery.
-- **Save switching**: The panel backs up the world while stopped, switches saves, then restores the original running or stopped state. An interrupted switch can be recovered on restart.
-- **Applying PAK changes** backs up the active world and restores the prior service state. If deployment fails, the panel attempts to restore the previous files.
-- **Update workflow**: The panel compares Steam depot manifests and runs updates in the background. SteamCMD uses TCP mode, backs up and refreshes rejected manifests, and resumes interrupted updates after a container restart.
-- **Audit trail**: Start, stop, restart, configuration, RCON, and save actions are recorded.
-
-## Features
-
-| Category | Features |
-| --- | --- |
-| Server control | Start, stop, restart, runtime state, online players |
-| Configuration | Visual `PalWorldSettings.ini` editing, change confirmation, save and restart |
-| Saves | Backup, ZIP import, new world creation, slot switching, deletion |
-| Mods | PAK and ZIP import, staged changes, file replacement, background deployment and recovery, trash recovery, and Workshop server PAK extraction and archiving |
-| Logs and RCON | Live logs, manual command input, and eight RCON shortcuts |
-| Host monitoring | CPU, memory, disk, load, uptime, compact trend charts |
-| Updates | Manual update checks and background update execution |
-| Installation wizard | Environment checks, Palworld installation, SteamCMD checks, permission and service repair |
-| Audit history | Start, stop, restart, configuration, RCON, and save-operation records |
-| Deployment | Recommended Docker Compose deployment and optional native systemd deployment |
-
-## Recommended Deployment: Docker Compose
-
-This is the recommended deployment method for most users.
+Use a new directory for a fresh installation. Keep the existing `.env` when upgrading.
 
 ```bash
-git clone https://github.com/Tensyd/palworld-server-panel.git
+git clone --depth 1 --branch v4.0.0 https://github.com/Tensyd/palworld-server-panel.git
 cd palworld-server-panel
 cp .env.example .env
 ```
 
-Set a unique RCON password in `.env` before the first start.
-
-```env
-RCON_PASSWORD=change-this-password
-```
-
-Start the services:
+Set a unique `RCON_PASSWORD` in `.env`. Compose publishes the RCON port on the host by default. If the panel is the only RCON client, remove the `RCON_PORT` mapping under `palworld.ports` in `docker-compose.yml`. Keep the RCON environment variables for communication between containers.
 
 ```bash
+docker compose config --quiet
 docker compose up -d --build
+docker compose logs -f palworld
 ```
 
-The panel binds to `127.0.0.1:8080` on the host by default. Access it through a reverse proxy on the same host, an SSH tunnel, or Tailscale Funnel/Serve. Example Nginx location block:
-
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:8080;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-}
-```
-
-On the first start, the `palworld` container installs SteamCMD and Palworld Dedicated Server. The required time depends on network and disk performance.
-
-See the [Docker deployment guide](docs/DOCKER.md) for details.
-
-## Native Ubuntu/Debian Deployment
-
-For a prebuilt Linux bundle, extract it and run the last command below. A source install requires either Docker BuildKit or Go 1.25+, Rust 1.89+, Cargo, Make and a system linker.
-
-```bash
-git clone https://github.com/Tensyd/palworld-server-panel.git
-cd palworld-server-panel
-sudo bash install.sh
-```
-
-See the [systemd deployment guide](docs/SYSTEMD.md) for details. For development on Linux, run `make check test build` to verify the code and create `bin/panel` and `bin/panel-files`.
-
-## RCON Shortcuts
-
-In the **RCON console**, enter commands manually or use the built-in shortcuts.
-
-- **Run immediately** with `Info` for server details, `ShowPlayers` for the player list, or `Save` to save the world.
-- **Enter details and confirm** before using `Broadcast`, `KickPlayer`, `BanPlayer`, `UnBanPlayer`, or `Shutdown`. For player actions, enter the 17-digit SteamID returned by `ShowPlayers` and the panel adds `steam_` automatically. You can also enter a player ID that already includes its platform prefix.
-- Broadcasts and shutdown notices accept printable ASCII, such as `Maintenance_in_5_minutes`. Scheduled shutdown defaults to 60 seconds. Enter 0 to shut down immediately. With Docker automatic restart enabled, the container starts again after the game process exits. Use **Stop** in the panel to keep the server stopped.
-
-## Auto Update
-
-Native systemd deployments have two separate update entry points. Do not confuse them:
-
-```bash
-# Scheduled check (every 30 minutes); AUTO_UPDATE_ENABLED decides whether to apply
-systemctl status palworld-panel-update.timer
-journalctl -u palworld-panel-auto-update.service -n 100
-
-# "Update now" in the panel starts this unit and ignores AUTO_UPDATE_ENABLED
-systemctl status palworld-panel-update.service
-```
-
-Enable automatic apply (off by default):
-
-```bash
-sudo sed -i 's/^AUTO_UPDATE_ENABLED=.*/AUTO_UPDATE_ENABLED=true/' /etc/palworld-panel.env
-sudo systemctl restart palworld-panel.service
-```
-
-With it disabled the timer still checks every 30 minutes, so the panel keeps reporting "update available" — it just will not stop your server on its own.
-
-Full flow: detect → broadcast countdown → RCON save → stop → back up saves → SteamCMD → fix ownership → start → verify manifest. SteamCMD always uses `-tcp`, retries three times with a 30 minute cap per attempt, and moves a stale `appmanifest` aside when it sees `Access Denied` or `StateFlags=6` instead of failing forever.
-
-Tunables (set in `/etc/palworld-panel.env`):
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `AUTO_UPDATE_ENABLED` | `false` | Whether the timer applies updates |
-| `AUTO_UPDATE_WARN_MINUTES` | `10` | In-game countdown when players are online |
-| `STEAMCMD_RETRIES` | `3` | SteamCMD attempt count |
-| `STEAMCMD_ATTEMPT_TIMEOUT` | `1800` | Per-attempt timeout in seconds |
-| `STEAMCMD_TCP` | `true` | Force SteamCMD over TCP |
-| `RCON_SAVE_REQUIRED` | `false` | Abort the update when the RCON save fails |
-| `STEAM_MANIFEST_URL` | `https://api.steamcmd.net/v1/info/{app}` | Version check endpoint, may point at a mirror |
-
-Troubleshooting: start with `journalctl -u palworld-panel-auto-update.service -n 200`, then look for the `steamcmd:` lines in `/home/demo/palworld-panel/update.log` — that is where each attempt's raw output lands.
-
-## Data Directories
-
-Docker mode uses these persistent paths by default:
-
-```text
-data/palworld  # Palworld server files, configuration, and saves
-data/steamcmd  # SteamCMD
-data/panel     # Panel logs, audit data, save slots, and status files
-```
-
-Mod data is also stored in persistent directories:
-
-```text
-data/palworld/Pal/Content/Paks/~mods  # Deployed PAK/SIG files
-data/panel/mod-library                # Mod library, deployment job, and trash records
-```
-
-Native mode uses these paths by default:
-
-```text
-/home/demo/palworld
-/home/demo/steamcmd
-/home/demo/palworld-panel
-/etc/palworld-panel.env
-```
-
-## Common Commands
-
-Docker:
+SteamCMD downloads the dedicated server on first start. Press `Ctrl+C` to stop following the logs. The containers keep running. Open [http://127.0.0.1:8080](http://127.0.0.1:8080) on the host. The default game and query ports are `8211/udp` and `27015/udp`.
 
 ```bash
 docker compose ps
-docker compose logs -f palworld
-docker compose logs -f panel
-docker compose restart palworld
-docker compose down
+docker compose exec -T panel panel --version
+docker compose exec -T panel panel-files --version
+docker compose logs --tail=80 panel
 ```
 
-Native systemd:
+### Native installation
+
+Run these commands in a new directory on an x86-64 Ubuntu or Debian machine with systemd. They download the bundle, verify its SHA-256 digest, print both program versions and install the panel on localhost. The installer creates or updates system services and a timer.
 
 ```bash
-systemctl status palworld-panel.service
-systemctl status palworld.service
-journalctl -u palworld-panel.service -f
-journalctl -u palworld.service -f
+base=https://github.com/Tensyd/palworld-server-panel/releases/download/v4.0.0
+pkg=palworld-server-panel-v4.0.0-linux-amd64
+curl -fLO "$base/$pkg.tar.gz" &&
+curl -fLO "$base/SHA256SUMS" &&
+grep -F "  $pkg.tar.gz" SHA256SUMS | sha256sum --check - &&
+tar -xzf "$pkg.tar.gz" &&
+cd "$pkg" &&
+./bin/panel --version &&
+./bin/panel-files --version &&
+sudo env PANEL_BIND=127.0.0.1 INSTALL_PALWORLD=false bash install.sh
 ```
 
-## Security
+Use the installation wizard to download the game. To install or validate it during setup, stop the game first and omit `INSTALL_PALWORLD=false`. Native settings live in `/etc/palworld-panel.env`. The installer retains nonempty values from this file, including any existing bind address.
 
-- The panel has no built-in login system. Keep it on a trusted network.
-- Docker mode mounts `/var/run/docker.sock`. The panel restricts itself to the Palworld container configured in `.env`, but access to the Docker socket is inherently privileged.
-- Native mode installs restricted sudoers rules for specific systemd, journalctl, and required chown operations.
-- Never commit `.env`, `/etc/palworld-panel.env`, save data, or audit logs to a public repository.
+### Upgrade from 3.0
 
-See the [security guide](docs/SECURITY.md) for more information.
+1. Finish pending mod, update and save operations. Record the active world ID and server state. Save the world, shut down the game and stop the old panel and scheduled jobs.
+2. Back up the complete data set and deployment files outside the project. Keep the old image or binaries, service definitions and environment for rollback.
+3. For Docker, check out the new version in the same Compose project, retain `.env` and the original mounts, and rebuild both services. Running `docker compose up -d --build` starts the game. For systemd, use the new bundle with `INSTALL_PALWORLD=false` and review existing settings and the timer.
+4. Confirm the world ID, players, settings, saves, mods, RCON and ports before reopening access. If you roll back, preserve progress made on 4.0 separately before restoring the matching old files and data.
 
-## Intended Users
+## Daily operations
 
-- People who want a modern panel for a personal, family, or friends-only Palworld server.
-- Administrators who prefer performing start, stop, restart, configuration, save, and update operations from a browser.
-- Users who want quick Docker Compose deployment while retaining a native systemd option.
-- Environments already protected by a private network, Tailscale, ZeroTier, or a trusted reverse proxy.
+| Area | What you can do |
+| --- | --- |
+| Dashboard and players | Start and stop the game, inspect the game version and active world, and track CPU, memory, disk usage and system load |
+| Server settings | Search by Chinese label, group or INI key, select crossplay platforms, review a diff and save changes |
+| Worlds | Back up the current world, import ZIP files, create or switch slots and restore the original running or stopped state |
+| Mods | Import PAK or ZIP files, stage replacements and activation changes, deploy eligible Workshop server PAKs and restore trashed entries |
+| Logs and RCON | Follow logs, send commands and review administrative actions |
+| Updates and setup | Compare Steam manifests, apply updates, repair files and review progress |
 
-If you intend to expose the panel to the public internet, add authentication and access control at the reverse proxy first.
+| [Server configuration](docs/CONFIGURATION.md) | [Save management](docs/FAQ.md) |
+| --- | --- |
+| ![Configuration search and fields](docs/screenshots/config.png) | ![Active world and save slots](docs/screenshots/saves.png) |
 
-## Documentation
+The desktop sidebar becomes bottom navigation on phones. Choose light, dark or system appearance and optionally reduce transparency. Animations follow the system’s reduced motion setting.
 
-- [Docker deployment](docs/DOCKER.md)
-- [Native Ubuntu/Debian deployment](docs/SYSTEMD.md)
-- [Mod management](docs/MODS.md)
-- [FAQ](docs/FAQ.md)
-- [Security](docs/SECURITY.md)
-- [Roadmap](ROADMAP.md)
-- [v3.0.0 release notes](docs/releases/v3.0.0.md)
-- [v2.0.1 release notes](docs/releases/v2.0.1.md)
-- [v2.0.0 release notes](docs/releases/v2.0.0.md)
-- [v0.1.0-beta release notes](docs/releases/v0.1.0-beta.md)
+### Game updates and panel upgrades
 
-## Project Status
+The dashboard shows the **game version**. The update manager checks the dedicated server against Steam. Docker updates start on request. The systemd timer checks every 30 minutes and applies updates only if `AUTO_UPDATE_ENABLED=true`. The panel backs up an existing world while stopped and restores the previous service state after a successful update.
 
-- The systemd deployment has been validated on a real server.
-- Docker Compose is the recommended deployment method; the current release is v3.0.0. On first deployment or after an upgrade, monitor the `palworld` container logs until the server download and startup complete.
-- The Linux server can deploy compatible PAK mods. The panel extracts PAKs from eligible Workshop packages that declare server PAK rules with no dependencies. Other compatible uploads can be kept in the library as archives. Check the mod author's supported game versions and client requirements before deploying. [Mod management guide](docs/MODS.md)
-- The panel does not include authentication and is intended for personal use, private networks, Tailscale, ZeroTier, or trusted reverse proxies.
-- Issues covering Docker deployment, systemd installation, save management, configuration, and UI behavior are welcome.
+To upgrade the **panel**, rebuild both Docker images or install the new native bundle. Check the installed version with `panel --version` and `panel-files --version`.
 
-## License
+### RCON shortcuts
 
-MIT
+Run `Info`, `ShowPlayers` and `Save` directly. The other five shortcuts prompt for details and confirmation before running `Broadcast`, `KickPlayer`, `BanPlayer`, `UnBanPlayer` or `Shutdown`. Player actions accept a 17-digit SteamID or a platform-prefixed ID. Use printable ASCII for broadcast and shutdown messages.
+
+`Shutdown` defaults to 60 seconds. A value of 0 shuts down immediately. Docker may restart the game after it exits. Use **Stop** in the panel to keep it offline.
+
+## Storage and development
+
+Docker stores the game and worlds under `data/palworld/`, SteamCMD under `data/steamcmd/` and panel backups, save slots, mods and audit history under `data/panel/`. Keep all three directories, `.env` and any Compose overrides together when migrating.
+
+Source builds require Go 1.25+, Rust 1.89+, Cargo, Make and a system linker. Install rustfmt, Clippy and a C compiler for the complete checks. Run the following from the repository root on Linux.
+
+```bash
+make check test build
+./bin/panel --version
+./bin/panel-files --version
+```
+
+[Development](docs/GO_RUST.md) · [Mod management](docs/MODS.md) · [Security](docs/SECURITY.md) · [Roadmap](ROADMAP.md) · [MIT license](LICENSE)
+
+## Release history
+
+[v4.0.0](docs/releases/v4.0.0.md) · [v3.0.0](docs/releases/v3.0.0.md) · [v2.0.1](docs/releases/v2.0.1.md) · [v2.0.0](docs/releases/v2.0.0.md) · [v0.1.0-beta](docs/releases/v0.1.0-beta.md)

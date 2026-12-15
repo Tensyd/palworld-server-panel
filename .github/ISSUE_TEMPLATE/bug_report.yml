@@ -41,4 +41,4 @@ body:
     id: version
     attributes:
       label: Version or commit
-      placeholder: v0.1.0-beta or commit SHA
+      placeholder: v4.0.0 or commit SHA
